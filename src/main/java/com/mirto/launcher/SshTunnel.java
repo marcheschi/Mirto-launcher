@@ -39,9 +39,6 @@ public class SshTunnel {
         public static ParseResult ok(SshTunnel t) { return new ParseResult(t, null); }
         public static ParseResult error(String msg) { return new ParseResult(null, msg); }
     }
-    private static final Pattern PORT_OR_FILE_PATTERN =
-            Pattern.compile("^\\d{1,5}$|^[^\\s]+$");
-
     public String localHost = "";     // optional bind address, usually empty
     public int localPort = 0;         // local port to listen on
     public String remoteHost = "";    // target host reached through the tunnel
@@ -53,12 +50,92 @@ public class SshTunnel {
     public boolean forkAfterAuth = false; // -f
 
     /**
+     * Validates and parses a tunnel command in one step.
+     *
+     * @return a {@link ParseResult} holding either the parsed tunnel or a
+     *         human-readable description of the first problem found.
+     */
+    public static ParseResult parseChecked(String command) {
+        if (StringUtils.isBlank(command)) {
+            return ParseResult.error("Enter an ssh command like: ssh -L 8443:host:8443 user@jump");
+        }
+        List<String> tokens = tokenize(command.trim());
+        if (tokens.isEmpty() || !tokens.get(0).equalsIgnoreCase("ssh")) {
+            return ParseResult.error("The command must start with \"ssh\".");
+        }
+        boolean hasForward = false;
+        boolean hasJumpHost = false;
+        for (int i = 1; i < tokens.size(); i++) {
+            String t = tokens.get(i);
+            if (t.equals("-L")) {
+                if (hasForward) {
+                    return ParseResult.error("Only one -L forwarding spec is supported.");
+                }
+                if (i + 1 >= tokens.size()) {
+                    return ParseResult.error("-L requires a [bind:]port:host:hostport spec.");
+                }
+                String spec = tokens.get(++i);
+                Matcher m = FORWARD_PATTERN.matcher(spec);
+                if (!m.matches()) {
+                    return ParseResult.error("-L spec must look like [bind:]port:host:hostport (got \"" + spec + "\").");
+                }
+                SshTunnel probe = new SshTunnel();
+                try {
+                    applyForwardSpec(probe, spec, m);
+                } catch (RuntimeException e) {
+                    return ParseResult.error("Invalid -L spec \"" + spec + "\".");
+                }
+                if (!isValidPort(probe.localPort) || !isValidPort(probe.remotePort)) {
+                    return ParseResult.error("Ports in -L \"" + spec + "\" must be between 1 and 65535.");
+                }
+                hasForward = true;
+            } else if (t.equals("-p")) {
+                if (i + 1 >= tokens.size() || !tokens.get(i + 1).matches("\\d{1,5}")) {
+                    return ParseResult.error("-p requires a numeric port.");
+                }
+                int port;
+                try {
+                    port = Integer.parseInt(tokens.get(++i));
+                } catch (NumberFormatException e) {
+                    return ParseResult.error("-p requires a numeric port.");
+                }
+                if (!isValidPort(port)) {
+                    return ParseResult.error("-p port must be between 1 and 65535.");
+                }
+            } else if (t.equals("-i")) {
+                if (i + 1 >= tokens.size() || StringUtils.isBlank(tokens.get(i + 1))) {
+                    return ParseResult.error("-i requires an identity file path.");
+                }
+                i++;
+            } else if (t.equals("-N") || t.equals("-f")) {
+                // flags without values: always allowed
+            } else if (t.startsWith("-")) {
+                return ParseResult.error("Unsupported ssh option \"" + t + "\". Allowed: -L -p -i -N -f.");
+            } else if (!HOST_PATTERN.matcher(t).matches()) {
+                return ParseResult.error("Invalid host \"" + t + "\".");
+            } else if (hasJumpHost) {
+                return ParseResult.error("Unexpected extra argument \"" + t + "\".");
+            } else {
+                hasJumpHost = true;
+            }
+        }
+        if (!hasForward) {
+            return ParseResult.error("The command needs an -L local-port-forwarding spec.");
+        }
+        return ParseResult.ok(parse(command));
+    }
+
+    /** @return true when the port is in the valid TCP range. */
+    private static boolean isValidPort(int port) {
+        return port >= 1 && port <= 65535;
+    }
+
+    /**
      * @return null when the command parses successfully, otherwise a
      * human-readable error message describing what is wrong.
      */
     public static String validate(String command) {
-        ParseResult result = parse(command);
-        return result.error;
+        return parseChecked(command).error;
     }
 
     /**

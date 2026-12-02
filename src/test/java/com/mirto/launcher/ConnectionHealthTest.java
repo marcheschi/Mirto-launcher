@@ -160,6 +160,39 @@ class ConnectionHealthTest {
         }
     }
 
+    @Test
+    void forgetStopsTrackingAndClearsStatus() throws Exception {
+        server.createContext(ConnectionHealth.PROBE_PATH, exchange -> {
+            exchange.sendResponseHeaders(200, -1);
+        });
+        ConnectionHealth health = new ConnectionHealth();
+        try {
+            Connection c = new Connection();
+            c.setId("forget-me");
+            c.setName("gone");
+            c.setAddress(base);
+
+            Set<Connection> set = ConcurrentHashMap.newKeySet();
+            set.add(c);
+            health.startMonitoring(set);
+            health.checkAllNow();
+
+            long deadline = System.currentTimeMillis() + 10_000;
+            while (health.getStatus(c) != ConnectionHealth.Status.REACHABLE
+                    && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50);
+            }
+            assertEquals(ConnectionHealth.Status.REACHABLE, health.getStatus(c));
+
+            health.forget(c);
+
+            assertEquals(ConnectionHealth.Status.UNKNOWN, health.getStatus(c));
+            assertEquals("", health.getStatusMessage(c));
+        } finally {
+            health.shutdown();
+        }
+    }
+
     private static void assertFalse(boolean b) {
         org.junit.jupiter.api.Assertions.assertFalse(b);
     }

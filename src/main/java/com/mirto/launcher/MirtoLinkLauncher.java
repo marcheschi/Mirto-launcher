@@ -71,6 +71,9 @@ import java.util.Map;
 import java.util.HashMap;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.TreeMap;
+import java.util.Comparator;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.Optional;
 import javafx.scene.input.KeyCode;
@@ -369,9 +372,10 @@ public class MirtoLinkLauncher extends Application {
                                 // Fallback to default icon if resource fails
                             }
                         } else {
-                            // Load from data/icons folder for other icons
-                            File icon = new File(new File(dataFolder, "icons"), iconName);
-                            if (icon.exists()) {
+                            // Load from data/icons folder for other icons. The name comes
+                            // from the profile file, so it is validated before use.
+                            File icon = IconNames.resolve(new File(dataFolder, "icons"), iconName);
+                            if (icon != null && icon.isFile()) {
                                 try {
                                     iconImage = new Image(icon.toURI().toString());
                                 } catch (Exception e) {
@@ -466,12 +470,13 @@ public class MirtoLinkLauncher extends Application {
                 if (!exists) {
                     conn.setName(newName);
                     saveConnections();
+                    updateTreeView();
                 } else {
-                    // Name clash: revert the cell text and inform the user.
-                    event.getTreeCell().setText(conn.getName());
+                    // Name clash: the stored name stays untouched; rebuild the tree so
+                    // the cell shows the real value again, then tell the user why.
+                    updateTreeView();
                     showAlert("A connection with that name already exists.");
                 }
-                updateTreeView();
             }
         });
 
@@ -927,15 +932,16 @@ public class MirtoLinkLauncher extends Application {
         // (possibly empty) selection — otherwise they stay at their defaults.
         refreshActionStates();
 
-        // Keyboard shortcuts
-        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.S, KeyCombination.CONTROL_DOWN),
-                e -> { if (!isLaunching) saveCurrentConnection(); });
-        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.N, KeyCombination.CONTROL_DOWN),
-                e -> createNewConnection());
-        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.DELETE, KeyCombination.CONTROL_DOWN),
-                e -> deleteCurrentConnection());
-        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.ENTER, KeyCombination.CONTROL_DOWN),
-                e -> { if (!isLaunching) launch(); });
+        // Keyboard shortcuts. SHORTCUT maps to Cmd on macOS and Ctrl elsewhere,
+        // so the same bindings feel native on all three platforms.
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.S, KeyCombination.SHORTCUT_DOWN),
+                () -> { if (!isLaunching) saveCurrentConnection(); });
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.N, KeyCombination.SHORTCUT_DOWN),
+                () -> createNewConnection());
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.DELETE, KeyCombination.SHORTCUT_DOWN),
+                () -> deleteCurrentConnection());
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.ENTER, KeyCombination.SHORTCUT_DOWN),
+                () -> { if (!isLaunching) launch(); });
 
         newButton.requestFocus();
 
@@ -1081,22 +1087,38 @@ public class MirtoLinkLauncher extends Application {
 
     /** Applies the Mirto stylesheet + current theme to any scene (dialogs included). */
     public static void applyThemeToScene(Scene scene) {
+        // Order matters: the theme class defines the -m-* tokens the stylesheet
+        // references, so it must be on the root BEFORE the stylesheet triggers the
+        // first CSS pass. Otherwise JavaFX logs "Could not resolve '-m-ink'" and a
+        // ClassCastException for every themed rule, then re-resolves on the next pulse.
+        javafx.scene.Node root = scene.getRoot();
+        applyThemeClass(root, isDarkTheme());
         String css = MirtoLinkLauncher.class.getResource("/css/mirto.css").toExternalForm();
         if (!scene.getStylesheets().contains(css)) {
             scene.getStylesheets().add(css);
         }
-        javafx.scene.Node root = scene.getRoot();
-        root.getStyleClass().removeAll("theme-light", "theme-dark");
-        root.getStyleClass().add(isDarkTheme() ? "theme-dark" : "theme-light");
+    }
+
+    /**
+     * Sets the theme class without ever leaving the node with neither theme:
+     * removing the old class first produced a CSS pass with no tokens defined.
+     */
+    private static void applyThemeClass(javafx.scene.Node node, boolean dark) {
+        if (node == null) {
+            return;
+        }
+        String wanted = dark ? "theme-dark" : "theme-light";
+        String other = dark ? "theme-light" : "theme-dark";
+        if (!node.getStyleClass().contains(wanted)) {
+            node.getStyleClass().add(wanted);
+        }
+        node.getStyleClass().remove(other);
     }
 
     /** Switches the main window theme live (persisted). */
     private void applyTheme(boolean dark) {
         setDarkTheme(dark);
-        if (shellRoot != null) {
-            shellRoot.getStyleClass().removeAll("theme-light", "theme-dark");
-            shellRoot.getStyleClass().add(dark ? "theme-dark" : "theme-light");
-        }
+        applyThemeClass(shellRoot, dark);
     }
 
     private void initializeDirectories() {
@@ -1265,7 +1287,7 @@ public class MirtoLinkLauncher extends Application {
         root.getChildren().clear();
 
         Map<String, TreeItem<Connection>> groupItems = new TreeMap<>();
-        String filterLower = filter.toLowerCase().trim();
+        String filterLower = filter.toLowerCase(Locale.ROOT).trim();
 
         for (Connection conn : connectionsList) {
             String groupName = StringUtils.isBlank(conn.getGroup()) ? "Ungrouped" : conn.getGroup();
@@ -1308,9 +1330,7 @@ public class MirtoLinkLauncher extends Application {
             if ("Name".equals(sortBy)) {
                 conns.sort(Comparator.comparing(c -> StringUtils.defaultString(c.getName())));
             } else if ("Last launched".equals(sortBy)) {
-                conns.sort((a, b) -> Long.compare(
-                        java.util.Optional.ofNullable(b.getLastLaunchedMs()).orElse(0),
-                        java.util.Optional.ofNullable(a.getLastLaunchedMs()).orElse(0)));
+                conns.sort((a, b) -> Long.compare(b.getLastLaunchedMs(), a.getLastLaunchedMs()));
             } else if ("Added date".equals(sortBy)) {
                 conns.sort(Comparator.comparing(Connection::getId));
             } else { // Group or default
@@ -1461,6 +1481,9 @@ public class MirtoLinkLauncher extends Application {
                 alert.showAndWait().ifPresent(response -> {
                     if (response == ButtonType.OK) {
                         connectionsList.remove(selected);
+                        if (connectionHealth != null) {
+                            connectionHealth.forget(selected); // stop probing a deleted connection
+                        }
                         updateTreeView();
                         saveConnections();
 
@@ -1535,9 +1558,10 @@ public class MirtoLinkLauncher extends Application {
                     iconFileName = iconFileName.substring("resource:".length());
                 }
 
-                // All icons (resource and user-uploaded) are now in data/icons folder
-                File iconFile = new File(new File(dataFolder, "icons"), iconFileName);
-                if (iconFile.exists()) {
+                // All icons (resource and user-uploaded) are now in data/icons folder.
+                // The name comes from the profile, so resolve it safely.
+                File iconFile = IconNames.resolve(new File(dataFolder, "icons"), iconFileName);
+                if (iconFile != null && iconFile.isFile()) {
                     iconPath = iconFile.getAbsolutePath();
                 }
             }
@@ -1553,7 +1577,8 @@ public class MirtoLinkLauncher extends Application {
                 credential,
                 showConsoleCheckBox.isSelected(),
                 iconPath,
-                connectionName);
+                connectionName,
+                trustSelfSignedCheckBox.isSelected());
 
         launchOrchestrator.start(request, new LaunchOrchestrator.Listener() {
             @Override
@@ -1722,29 +1747,35 @@ public class MirtoLinkLauncher extends Application {
                     // Import icons with conflict resolution: if the icon file already
                     // exists in the local icons folder, append a counter to avoid
                     // clobbering an existing icon that a different connection may reference.
-                    if (conn.getIcon() != null && !conn.getIcon().trim().isEmpty()) {
-                        File sourceIcon = new File(new File(file.getParentFile(), "icons"), conn.getIcon());
-                        if (sourceIcon.exists()) {
-                            File iconFolder = new File(dataFolder, "icons");
+                    String importedIcon = IconNames.safe(conn.getIcon());
+                    if (importedIcon == null) {
+                        // Missing or hostile icon name (e.g. "../../jre/bin/java"): drop it
+                        // instead of reading or writing outside the icons folder.
+                        conn.setIcon("");
+                    } else {
+                        File iconFolder = new File(dataFolder, "icons");
+                        File sourceIcon = IconNames.resolve(new File(file.getParentFile(), "icons"), importedIcon);
+                        if (sourceIcon != null && sourceIcon.isFile()) {
                             iconFolder.mkdirs();
-                            File targetIcon = new File(iconFolder, conn.getIcon());
-                            if (targetIcon.exists()) {
+                            File targetIcon = IconNames.resolve(iconFolder, importedIcon);
+                            if (targetIcon != null && targetIcon.exists()) {
                                 // Conflict: pick a unique name by appending a counter.
-                                String baseName = conn.getIcon();
-                                int dot = baseName.lastIndexOf('.');
-                                String namePart = dot > 0 ? baseName.substring(0, dot) : baseName;
-                                String extPart = dot > 0 ? baseName.substring(dot) : "";
-                                int counter = 1;
+                                int dot = importedIcon.lastIndexOf('.');
+                                String namePart = dot > 0 ? importedIcon.substring(0, dot) : importedIcon;
+                                String extPart = dot > 0 ? importedIcon.substring(dot) : "";
+                                int iconCounter = 1;
                                 File conflictTarget;
                                 do {
-                                    String newName = namePart + "_imported" + counter + extPart;
-                                    conflictTarget = new File(iconFolder, newName);
-                                    counter++;
-                                } while (conflictTarget.exists());
+                                    String candidateName = namePart + "_imported" + iconCounter + extPart;
+                                    conflictTarget = IconNames.resolve(iconFolder, candidateName);
+                                    iconCounter++;
+                                } while (conflictTarget != null && conflictTarget.exists());
                                 targetIcon = conflictTarget;
+                            }
+                            if (targetIcon != null) {
+                                Files.copy(sourceIcon.toPath(), targetIcon.toPath(), StandardCopyOption.REPLACE_EXISTING);
                                 conn.setIcon(targetIcon.getName());
                             }
-                            Files.copy(sourceIcon.toPath(), targetIcon.toPath(), StandardCopyOption.REPLACE_EXISTING);
                         } else {
                             conn.setIcon("");
                         }
@@ -1884,9 +1915,9 @@ public class MirtoLinkLauncher extends Application {
                 if (iconFileName.equals("BridgeLink.png")) {
                     iconView = new ImageView(BRIDGELINK_ICON);
                 } else {
-                    // Load from data/icons folder for other icons
-                    File iconFile = new File(new File(dataFolder, "icons"), iconFileName);
-                    if (iconFile.exists()) {
+                    // Load from data/icons folder for other icons (name validated).
+                    File iconFile = IconNames.resolve(new File(dataFolder, "icons"), iconFileName);
+                    if (iconFile != null && iconFile.isFile()) {
                         Image customIcon = new Image(iconFile.toURI().toString());
                         iconView = new ImageView(customIcon);
                     } else {
@@ -1988,44 +2019,41 @@ public class MirtoLinkLauncher extends Application {
     }
 
     private List<Connection> loadConnections() {
-        List<Connection> connections = new ArrayList<>();
-        File connectionsFile = new File(dataFolder, "connections.json"); // Use dataFolder directly
-        if (connectionsFile.exists()) {
-            try {
-                ObjectMapper objectMapper = new ObjectMapper();
-                connections = objectMapper.readValue(connectionsFile, new TypeReference<List<Connection>>() {});
-
-                // Handle existing connections that don't have clearCacheJars field (set to false)
-                for (Connection conn : connections) {
-                    // Jackson will set clearCacheJars to false for missing fields, so no additional handling needed
-                }
-
-                // Semantic validation: surface unusable entries (bad address/heap size)
-                // now with a precise message instead of an opaque failure at launch.
-                String problems = ConnectionsValidator.validate(connections);
-                if (problems != null) {
-                    showStartupWarning("Some saved connections have invalid settings and may fail to launch:\n" + problems);
-                }
-            } catch (IOException e) {
-                showStartupWarning("Unable to load connections from file: " + connectionsFile.getAbsolutePath()
-                        + ". The file is corrupt or has an unexpected structure.\nError: " + e.getMessage());
-            }
+        if (connectionStore == null) {
+            return new ArrayList<>();
         }
-        return connections;
+        List<String> passwordWarnings = new ArrayList<>();
+        try {
+            List<Connection> connections = connectionStore.load(passwordWarnings);
+
+            // Semantic validation: surface unusable entries (bad address/heap size)
+            // now with a precise message instead of an opaque failure at launch.
+            String problems = ConnectionsValidator.validate(connections);
+            if (problems != null) {
+                showStartupWarning("Some saved connections have invalid settings and may fail to launch:\n" + problems);
+            }
+            if (!passwordWarnings.isEmpty()) {
+                showStartupWarning("Some saved passwords could not be decrypted and were cleared.\n"
+                        + String.join("\n", passwordWarnings));
+            }
+            return connections;
+        } catch (IOException e) {
+            showStartupWarning("Unable to load connections from " + connectionStore.connectionsFile().getAbsolutePath()
+                    + ". The file is corrupt or has an unexpected structure.\nError: " + e.getMessage());
+            return new ArrayList<>();
+        }
     }
 
     private void saveConnections() {
-        // Ensure the "data" folder exists
-        if (!dataFolder.exists()) {
-            dataFolder.mkdirs(); // Create the "data" folder if it doesn't exist
+        if (connectionStore == null) {
+            return; // startup not finished yet
         }
-
-        File connectionsFile = new File(dataFolder, "connections.json");
         try {
-            ObjectMapper objectMapper = new ObjectMapper();
-            objectMapper.writeValue(connectionsFile, this.connectionsList);
+            // Passwords are encrypted at rest here (AES-GCM): the on-disk file never
+            // contains the clear-text credentials the form holds in memory.
+            connectionStore.save(this.connectionsList);
         } catch (IOException e) {
-            showAlert(e.getMessage());
+            showAlert("Unable to save connections: " + e.getMessage());
         }
     }
 
@@ -2276,7 +2304,11 @@ public class MirtoLinkLauncher extends Application {
     public void showAlert(String err){
         Alert alert = new Alert(Alert.AlertType.ERROR);
         alert.setTitle("Error");
-        alert.setHeaderText(err);
+        // Multi-line, file-path-heavy messages belong in the content area: as a
+        // header they get clipped and push the dialog wider than the screen.
+        alert.setHeaderText("Operation failed");
+        alert.setContentText(err != null ? err : "Unknown error");
+        alert.getDialogPane().setMinWidth(420);
         attachOwner(alert);
         alert.showAndWait();
     }
@@ -2288,7 +2320,15 @@ public class MirtoLinkLauncher extends Application {
      * orphaned modal shown before any stage is visible.
      */
     private void showStartupWarning(String message) {
-        Platform.runLater(() -> showAlert(message));
+        Platform.runLater(() -> {
+            Alert alert = new Alert(Alert.AlertType.WARNING);
+            alert.setTitle("Warning");
+            alert.setHeaderText("Saved configuration needs attention");
+            alert.setContentText(message);
+            alert.getDialogPane().setMinWidth(480);
+            attachOwner(alert);
+            alert.showAndWait();
+        });
     }
 
     /**

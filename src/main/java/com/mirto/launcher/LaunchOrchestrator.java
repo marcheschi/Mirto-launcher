@@ -5,7 +5,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
+import java.io.IOException;
 import java.net.URL;
+import java.net.URLConnection;
 
 /**
  * Coordinates the launch sequence: optional SSH tunnel -&gt; JNLP download -&gt;
@@ -40,10 +42,20 @@ public final class LaunchOrchestrator {
         public final boolean showConsole;
         public final String iconPath;       // resolved absolute path, or null
         public final String connectionName; // may be null
+        /** Trust self-signed certificates for this launch (per connection, never global). */
+        public final boolean trustSelfSignedCertificate;
 
         public Request(String address, String sshTunnelCommand, boolean tunnelDisabled, File cacheFolder,
                        boolean clearCacheJars, JavaConfig javaConfig, Credential credential,
                        boolean showConsole, String iconPath, String connectionName) {
+            this(address, sshTunnelCommand, tunnelDisabled, cacheFolder, clearCacheJars, javaConfig,
+                    credential, showConsole, iconPath, connectionName, false);
+        }
+
+        public Request(String address, String sshTunnelCommand, boolean tunnelDisabled, File cacheFolder,
+                       boolean clearCacheJars, JavaConfig javaConfig, Credential credential,
+                       boolean showConsole, String iconPath, String connectionName,
+                       boolean trustSelfSignedCertificate) {
             this.address = address;
             this.sshTunnelCommand = sshTunnelCommand;
             this.tunnelDisabled = tunnelDisabled;
@@ -54,6 +66,7 @@ public final class LaunchOrchestrator {
             this.showConsole = showConsole;
             this.iconPath = iconPath;
             this.connectionName = connectionName;
+            this.trustSelfSignedCertificate = trustSelfSignedCertificate;
         }
     }
 
@@ -100,7 +113,8 @@ public final class LaunchOrchestrator {
             }
 
             listener.status("Downloading JNLP from " + host);
-            DownloadJNLP download = new DownloadJNLP(host, req.cacheFolder, req.clearCacheJars);
+            DownloadJNLP download = new DownloadJNLP(host, req.cacheFolder, req.clearCacheJars,
+                    req.trustSelfSignedCertificate);
             currentDownload = download;
             currentConnection = null; // reset; DownloadJNLP sets this when opening connections
             CodeBase codeBase = download.handle(new Progress() {

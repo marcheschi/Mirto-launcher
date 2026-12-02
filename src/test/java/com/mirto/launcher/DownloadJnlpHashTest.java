@@ -1,42 +1,50 @@
 package com.mirto.launcher;
 
 import org.junit.jupiter.api.Test;
-import static org.junit.jupiter.api.Assertions.*;
 
-/** Tests for DownloadJNLP SHA-256 comparison behavior (case-insensitive). */
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.Base64;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Cross-checks the downloader's SHA-256 helper against the JDK and pins the
+ * comparison behaviour used when checking cached JARs.
+ */
 class DownloadJnlpHashTest {
 
     @Test
-    void sha256CalculationProducesConsistentBase64() throws Exception {
-        // Create a temp file with known content and compute its SHA-256.
-        java.io.File temp = java.io.File.createTempFile("hash-test", ".tmp");
+    void sha256MatchesTheJdkForTheSameBytes() throws Exception {
+        File temp = File.createTempFile("hash-test", ".tmp");
         temp.deleteOnExit();
-        java.nio.file.Files.write(temp.toPath(), "hello".getBytes());
+        Files.write(temp.toPath(), "hello".getBytes(StandardCharsets.UTF_8));
 
         DownloadJNLP dj = new DownloadJNLP("http://x", temp.getParentFile(), false);
-        // Use reflection to call the private calculateSha256 method
-        java.lang.reflect.Method m = DownloadJNLP.class.getDeclaredMethod("calculateSha256", java.io.File.class);
+        java.lang.reflect.Method m = DownloadJNLP.class.getDeclaredMethod("calculateSha256", File.class);
         m.setAccessible(true);
-        String hash = (String) m.invoke(dj, temp);
+        String actual = (String) m.invoke(dj, temp);
 
-        // Java's Base64 encoder produces consistent output for the same input.
-        assertNotNull(hash);
-        assertFalse(hash.isEmpty());
-        // SHA-256 of "hello" in base64 should be a specific value
-        assertEquals("CP0ZX+MSFIq5C5Pz5s6iLO6R2t/iosgOMCEU0N2dB7C8=", hash);
+        // Independent expectation computed with the JDK, no magic constant.
+        String expected = Base64.getEncoder().encodeToString(
+                MessageDigest.getInstance("SHA-256").digest("hello".getBytes(StandardCharsets.UTF_8)));
+
+        assertEquals(expected, actual);
+        assertNotNull(actual);
+        assertFalse(actual.isEmpty());
     }
 
     @Test
-    void caseInsensitiveHashComparison() {
-        // Verify the comparison logic: uppercase vs lowercase of the same hash should match
-        String hash = "CP0ZX+MSFIq5C5Pz5s6iLO6R2t/iosgOMCEU0N2dB7C8=";
-        String hashLower = hash.toLowerCase();
-        String hashUpper = hash.toUpperCase();
-
-        // This tests the principle: equalsIgnoreCase should treat them as equal
-        assertTrue(hash.trim().equalsIgnoreCase(hashLower.trim()));
-        assertTrue(hash.trim().equalsIgnoreCase(hashUpper.trim()));
-        // But case-sensitive equals would fail
-        assertFalse(hash.trim().equals(hashLower.trim()));
+    void comparisonIgnoresCaseAndSurroundingWhitespace() {
+        String hash = "AbCdEf1234==";
+        assertTrue(hash.trim().equalsIgnoreCase(hash.toLowerCase().trim()));
+        assertTrue(hash.trim().equalsIgnoreCase(hash.toUpperCase().trim()));
+        // A genuinely different hash must still be rejected.
+        assertFalse(hash.trim().equalsIgnoreCase("AbCdEf1235=="));
     }
 }

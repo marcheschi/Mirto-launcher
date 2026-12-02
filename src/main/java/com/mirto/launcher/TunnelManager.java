@@ -11,6 +11,42 @@ public final class TunnelManager {
     private volatile Process tunnelProcess; // running ssh -N process, if any
 
     /**
+     * The tunnel process shared with the single JVM shutdown hook. The hook used
+     * to be registered on every start() (including each "Test" click), which piled
+     * up dozens of hooks in a long session; it is now registered once.
+     */
+    private static volatile Process ACTIVE_PROCESS;
+    private static final java.util.concurrent.atomic.AtomicBoolean HOOK_REGISTERED =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /** Registers the cleanup hook at most once per JVM. */
+    private static void ensureShutdownHook() {
+        if (!HOOK_REGISTERED.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                Process p = ACTIVE_PROCESS;
+                if (p == null || !p.isAlive()) {
+                    return;
+                }
+                try {
+                    p.destroy();
+                    if (!p.waitFor(2_000, java.util.concurrent.TimeUnit.MILLISECONDS) && p.isAlive()) {
+                        p.destroyForcibly();
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (Throwable ignored) {
+                    // best-effort cleanup during JVM shutdown
+                }
+            }, "ssh-tunnel-destroy"));
+        } catch (IllegalStateException ignored) {
+            // JVM already shutting down: nothing to register
+        }
+    }
+
+    /**
      * Starts the tunnel described by {@code tunnel} and blocks until the local
      * port accepts connections AND a probe through the tunnel succeeds (a broken
      * jump path would accept then immediately close the socket).
@@ -24,32 +60,11 @@ public final class TunnelManager {
         } catch (Exception e) {
             throw new Exception("Cannot execute \"ssh\". Make sure an OpenSSH client is installed and available in the PATH. (" + e.getMessage() + ")");
         }
-        // The tunnel must die together with this JVM even if no shutdown hook is
-        // registered (e.g. when the app is started through the JavaFX launcher
-        // without going through main()).
-        final Process spawned = p;
-        try {
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                try {
-                    if (spawned.isAlive()) {
-                        spawned.destroy();
-                        // Best-effort: wait briefly then force-kill if still alive.
-                        try {
-                            if (!spawned.waitFor(2_000, java.util.concurrent.TimeUnit.MILLISECONDS)
-                                    && spawned.isAlive()) {
-                                spawned.destroyForcibly();
-                            }
-                        } catch (InterruptedException e) {
-                            Thread.currentThread().interrupt();
-                        }
-                    }
-                } catch (Throwable ignored) {
-                    // best-effort cleanup during JVM shutdown
-                }
-            }, "ssh-tunnel-destroy"));
-        } catch (IllegalStateException ignored) {
-            // JVM already shutting down: nothing to register
-        }
+        // The tunnel must die together with this JVM even if the app is started
+        // through the JavaFX launcher without going through main(). The hook is
+        // registered once and always destroys the current ACTIVE_PROCESS.
+        ACTIVE_PROCESS = p;
+        ensureShutdownHook();
         tunnelProcess = p;
 
         boolean listening = false;
@@ -111,6 +126,9 @@ public final class TunnelManager {
     public void stop() {
         Process p = tunnelProcess;
         tunnelProcess = null;
+        if (ACTIVE_PROCESS == p) {
+            ACTIVE_PROCESS = null;
+        }
         if (p != null && p.isAlive()) {
             p.destroy();
             // destroy() sends SIGTERM (or equivalent) but ssh -N may not die

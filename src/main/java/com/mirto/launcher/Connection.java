@@ -32,13 +32,13 @@ public class Connection {
     // already exposes the local port, so we just route through it. Defaults to false (enabled),
     // which keeps existing connection files working unchanged.
     private boolean tunnelDisabled;
+    /** Timestamp of last successful launch (ms since epoch), 0 = never launched.
+     *  Omitted from JSON when 0 so new connections don't get a bogus value.
+     */
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    private long lastLaunchedMs;
     /** Per-connection probe timeout in ms (null = use the default). Omitted from JSON when unset. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    /** Timestamp of last successful launch (mssince epoch), 0 = never launched.
-     *  Omitted from JSON when 0 so new connections dont get a bogus value.
-     */
-    @JsonInclude(JsonInclude.Include.NON_ZERO)
-    private long lastLaunchedMs;
     private Integer probeTimeoutMs;
     // Constructors, getters, and setters
     public Connection() {}
@@ -196,7 +196,8 @@ public class Connection {
     public static class Builder {
         private String id = java.util.UUID.randomUUID().toString();
         private String name = "";
-        private String address = "";
+        /** Same default as {@link Connection#newDefault} and the UI form. */
+        private String address = "https://localhost:8443";
         private String javaHome = "BUNDLED";
         private String javaHomeBundledValue = "Java 17";
         private String javaFxHome = "";

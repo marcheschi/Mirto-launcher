@@ -109,12 +109,35 @@
                         <id>report</id>
                         <phase>test</phase>
                         <goals><goal>report</goal></goals>
+                        <configuration>
+                            <!-- Same exclusions as the check below, so the HTML report shows
+                                 exactly what the gate measures. -->
+                            <excludes>
+                                <exclude>com/mirto/launcher/MirtoLinkLauncher*</exclude>
+                                <exclude>com/mirto/launcher/IconSelectionDialog*</exclude>
+                                <exclude>com/mirto/launcher/ExportOptionsDialog*</exclude>
+                                <exclude>com/mirto/launcher/Main*</exclude>
+                            </excludes>
+                        </configuration>
                     </execution>
                     <execution>
                         <id>check</id>
                         <phase>verify</phase>
                         <goals><goal>check</goal></goals>
                         <configuration>
+                            <!--
+                                JavaFX classes need a running toolkit/display (Stage, Scene,
+                                Dialog, TreeView callbacks), so they cannot be exercised by the
+                                headless unit-test run. They are excluded from the measurement
+                                instead of lowering the 50% threshold, which still applies to
+                                every piece of logic that can be tested without a display.
+                            -->
+                            <excludes>
+                                <exclude>com/mirto/launcher/MirtoLinkLauncher*</exclude>
+                                <exclude>com/mirto/launcher/IconSelectionDialog*</exclude>
+                                <exclude>com/mirto/launcher/ExportOptionsDialog*</exclude>
+                                <exclude>com/mirto/launcher/Main*</exclude>
+                            </excludes>
                             <rules>
                                 <rule>
                                     <element>BUNDLE</element>
