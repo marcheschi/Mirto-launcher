@@ -207,11 +207,11 @@
 
 <header id="top" class="container hero">
   <div>
-    <span class="badge fade-up d1"><span class="dot"></span>v1.9.5 · Open Source MPL-2.0</span>
+    <span class="badge fade-up d1"><span class="dot"></span>v1.9.6 · Open Source MPL-2.0</span>
     <h1 class="fade-up d2">Il launcher per<br><span class="grad">BridgeLink &amp; Mirth Connect</span></h1>
     <p class="lead fade-up d3">Connessioni remote sicure con tunnel SSH, credenziali cifrate AES-GCM nel keyring di sistema e runtime JavaFX 17 già incluso. Un unico click per avviare il tuo server — su Windows, Linux e macOS.</p>
     <div class="cta-row fade-up d4">
-      <a class="btn btn-primary" href="https://github.com/marcheschi/Mirto-launcher/releases/tag/v1.9.5" target="_blank" rel="noopener">Scarica v1.9.5</a>
+      <a class="btn btn-primary" href="https://github.com/marcheschi/Mirto-launcher/releases/tag/v1.9.6" target="_blank" rel="noopener">Scarica v1.9.6</a>
       <a class="btn btn-ghost" href="https://github.com/marcheschi/Mirto-launcher" target="_blank" rel="noopener">Vedi il codice →</a>
     </div>
   </div>
@@ -323,7 +323,7 @@
       <div class="feature">
         <div class="icon">&#128260;</div>
         <h3>Aggiornamenti sotto controllo</h3>
-        <p>Verifica della versione disponibile al lancio, con indicazione precisa di quando c'è una release più recente da scaricare.</p>
+        <p>Verifica al lancio e, quando c'è una release nuova, propone direttamente l'installer giusto per il tuo sistema (Windows, macOS Intel/Apple Silicon, Linux) o il jar portabile.</p>
       </div>
       <div class="feature">
         <div class="icon">&#9642;&#9642;</div>
@@ -339,7 +339,7 @@
 
     <div class="callout">
       <span class="icon">&#128260;</span>
-      <p><b>Passi da una versione precedente?</b> Su Windows e Linux la cartella dati (<code>~/.bridgelink-launcher</code> → <code>~/.mirto-launcher</code>), la chiave di cifratura (<code>.bridgekey</code> → <code>.mirtokey</code>) e l'entry nel keyring vengono migrati automaticamente al primo avvio. Su macOS consulta le istruzioni di upgrade nel README.</p>
+      <p><b>Passi da una versione precedente?</b> La chiave di cifratura (<code>.bridgekey</code> → <code>.mirtokey</code>), l'entry nel keyring e la cartella dati vengono migrati automaticamente al primo avvio. Se la cartella dell'app non è scrivibile, i dati vivono in <code>%APPDATA%\MirtoLauncher</code> (Windows), <code>~/Library/Application Support/MirtoLauncher</code> (macOS) o <code>$XDG_DATA_HOME/mirto-launcher</code> (Linux); le vecchie cartelle <code>~/.mirto-launcher</code> e <code>~/.bridgelink-launcher</code> vengono copiate una sola volta. Su macOS consulta le istruzioni di upgrade nel README.</p>
     </div>
   </div>
 </section>
@@ -365,50 +365,50 @@
 <section id="download" class="block">
   <div class="container">
     <span class="kicker">Download</span>
-    <h2>Scegli la tua piattaforma — v1.9.5</h2>
+    <h2>Scegli la tua piattaforma — v1.9.6</h2>
     <p class="section-sub">Tutti i pacchetti includono Java 17 + JavaFX: non serve installare nulla.</p>
     <div class="dl-grid">
-      <a class="dl-card" href="https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.5/MirtoLauncher-1.9.5-windows-x64-setup.exe" target="_blank" rel="noopener">
+      <a class="dl-card" href="https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.6/MirtoLauncher-1.9.6-windows-x64-setup.exe" target="_blank" rel="noopener">
         <span class="os">Windows x64</span>
         <h3>Installer .exe</h3>
         <p>Installazione per utente, senza diritti di amministratore.</p>
-        <span class="file">MirtoLauncher-1.9.5-windows-x64-setup.exe</span>
+        <span class="file">MirtoLauncher-1.9.6-windows-x64-setup.exe</span>
       </a>
-      <a class="dl-card" href="https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.5/mirto-launcher_1.9.5_amd64.deb" target="_blank" rel="noopener">
+      <a class="dl-card" href="https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.6/mirto-launcher_1.9.6_amd64.deb" target="_blank" rel="noopener">
         <span class="os">Linux · Debian/Ubuntu</span>
         <h3>Pacchetto .deb</h3>
         <p>Comando <code>mirto-launcher</code>, voce nel menu e icone incluse.</p>
-        <span class="file">mirto-launcher_1.9.5_amd64.deb</span>
+        <span class="file">mirto-launcher_1.9.6_amd64.deb</span>
       </a>
-      <a class="dl-card" href="https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.5/Mirto-Launcher-1.9.5-x86_64.AppImage" target="_blank" rel="noopener">
+      <a class="dl-card" href="https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.6/Mirto-Launcher-1.9.6-x86_64.AppImage" target="_blank" rel="noopener">
         <span class="os">Linux · qualsiasi distro</span>
         <h3>AppImage portatile</h3>
         <p><code>chmod +x</code> ed esegui: ideale senza root.</p>
-        <span class="file">Mirto-Launcher-1.9.5-x86_64.AppImage</span>
+        <span class="file">Mirto-Launcher-1.9.6-x86_64.AppImage</span>
       </a>
-      <a class="dl-card" href="https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.5/Mirto-Launcher-1.9.5-macos_x86_64.dmg" target="_blank" rel="noopener">
+      <a class="dl-card" href="https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.6/Mirto-Launcher-1.9.6-macos_x86_64.dmg" target="_blank" rel="noopener">
         <span class="os">macOS · Intel</span>
         <h3>DMG .app</h3>
         <p>Trascina in Applicazioni e avvia.</p>
-        <span class="file">Mirto-Launcher-1.9.5-macos_x86_64.dmg</span>
+        <span class="file">Mirto-Launcher-1.9.6-macos_x86_64.dmg</span>
       </a>
-      <a class="dl-card" href="https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.5/Mirto-Launcher-1.9.5-macos_arm64.dmg" target="_blank" rel="noopener">
+      <a class="dl-card" href="https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.6/Mirto-Launcher-1.9.6-macos_arm64.dmg" target="_blank" rel="noopener">
         <span class="os">macOS · Apple Silicon</span>
         <h3>DMG .app</h3>
         <p>Nativo per M1/M2/M3.</p>
-        <span class="file">Mirto-Launcher-1.9.5-macos_arm64.dmg</span>
+        <span class="file">Mirto-Launcher-1.9.6-macos_arm64.dmg</span>
       </a>
-      <a class="dl-card" href="https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.5/mirto-launcher-1.9.5.jar" target="_blank" rel="noopener">
+      <a class="dl-card" href="https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.6/mirto-launcher-1.9.6.jar" target="_blank" rel="noopener">
         <span class="os">Cross-platform</span>
         <h3>Jar eseguibile</h3>
-        <p><code>java -jar mirto-launcher-1.9.5.jar</code> con qualsiasi JDK 17+.</p>
-        <span class="file">mirto-launcher-1.9.5.jar</span>
+        <p><code>java -jar mirto-launcher-1.9.6.jar</code> con qualsiasi JDK 17+.</p>
+        <span class="file">mirto-launcher-1.9.6.jar</span>
       </a>
     </div>
 
     <div class="callout" style="margin-top:24px;">
       <span class="icon">&#128187;</span>
-      <p><b>Nessuna Java installata?</b> Su Linux usa gli helper della release: <a href="https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.5/bridgelink-starter.sh" target="_blank" rel="noopener">bridgelink-starter.sh</a> avvia l'app e provisiona automaticamente un runtime Zulu FX 17; <a href="https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.5/setup-jre.sh" target="_blank" rel="noopener">setup-jre.sh</a> lo installa in <code>./jre</code>.</p>
+      <p><b>Nessuna Java installata?</b> Su Linux usa gli helper della release: <a href="https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.6/bridgelink-starter.sh" target="_blank" rel="noopener">bridgelink-starter.sh</a> avvia l'app e provisiona automaticamente un runtime Zulu FX 17; <a href="https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.6/setup-jre.sh" target="_blank" rel="noopener">setup-jre.sh</a> lo installa in <code>./jre</code>.</p>
     </div>
   </div>
 </section>
