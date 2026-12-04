@@ -61,8 +61,10 @@ public final class AppDirs {
             return new File(new File(userHome, "Library" + File.separator + "Application Support"), APP_FOLDER);
         }
         String xdg = envValue(env, "XDG_DATA_HOME");
-        // The XDG spec requires a relative XDG_DATA_HOME to be ignored.
-        if (!isBlank(xdg) && new File(xdg).isAbsolute()) {
+        // The XDG spec requires a relative XDG_DATA_HOME to be ignored. A
+        // POSIX-style absolute path is honoured even when the host JVM runs on
+        // Windows (tests and cross-platform tooling exercise this branch).
+        if (!isBlank(xdg) && (xdg.startsWith("/") || new File(xdg).isAbsolute())) {
             return new File(xdg, XDG_FOLDER);
         }
         return new File(userHome, ".local" + File.separator + "share" + File.separator + XDG_FOLDER);
