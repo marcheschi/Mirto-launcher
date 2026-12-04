@@ -1,63 +1,44 @@
 package com.mirto.launcher;
 
-import com.mirto.launcher.interfaces.Progress;
-
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import javafx.stage.FileChooser;
-import javafx.util.StringConverter;
 import javafx.application.Application;
+import javafx.application.Platform;
+import javafx.animation.Interpolator;
+import javafx.animation.ScaleTransition;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.geometry.Pos;
+import javafx.scene.Scene;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.ProgressBar;
+import javafx.scene.control.ProgressIndicator;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.Tooltip;
+import javafx.scene.control.TreeItem;
+import javafx.scene.image.Image;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
+import javafx.scene.input.KeyCombination;
+import javafx.scene.text.Text;
+import javafx.stage.Stage;
+import javafx.util.Duration;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import javafx.application.Platform;
-import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
-import javafx.scene.Scene;
-import javafx.scene.control.TreeView;
-import javafx.scene.control.TreeItem;
-import javafx.scene.control.SelectionModel;
-import javafx.scene.control.TextField;
-import javafx.scene.control.PasswordField;
-import javafx.scene.control.Button;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.CheckBox;
-import javafx.scene.control.RadioButton;
-import javafx.scene.control.ToggleGroup;
-import javafx.scene.control.ProgressBar;
-import javafx.scene.control.ProgressIndicator;
-import javafx.scene.control.TreeCell;
-import javafx.scene.control.Label;
-import javafx.scene.control.Separator;
-import javafx.scene.control.Alert;
-import javafx.scene.control.TextInputDialog;
-import javafx.scene.control.ButtonType;
-import javafx.scene.control.TextArea;
-import javafx.scene.control.Tooltip;
-import javafx.scene.control.cell.TextFieldTreeCell;
-import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.ColumnConstraints;
-import javafx.scene.layout.GridPane;
-import javafx.scene.layout.Region;
-import javafx.scene.layout.VBox;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.StackPane;
-import javafx.scene.layout.Priority;
-import javafx.scene.control.ScrollPane;
-import javafx.scene.control.ToggleButton;
-import javafx.scene.shape.Circle;
-import javafx.animation.Interpolator;
-import javafx.animation.ScaleTransition;
-import javafx.util.Duration;
-import javafx.stage.Stage;
-import javafx.scene.image.Image;
-import javafx.scene.image.ImageView;
-import javafx.scene.text.Text;
-import javafx.scene.paint.Color;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -66,27 +47,25 @@ import java.io.InputStream;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
-import java.util.Map;
-import java.util.HashMap;
-import java.util.List;
 import java.util.ArrayList;
-import java.util.TreeMap;
-import java.util.Comparator;
-import java.util.Locale;
-import java.util.UUID;
+import java.util.List;
 import java.util.Optional;
-import javafx.scene.input.KeyCode;
-import javafx.scene.input.KeyCodeCombination;
-import javafx.scene.input.KeyCombination;
 
+/**
+ * Application entry point and shell composition.
+ *
+ * <p>The window is assembled from three extracted components: {@link RailView}
+ * (left rail + connection tree), {@link ConnectionForm} (detail form) and
+ * {@link ConnectionActions} (connection CRUD/import/export). This class keeps the
+ * lifecycle, the launch orchestration, the readiness strip and the dialogs.
+ */
 public class MirtoLinkLauncher extends Application {
     private static final boolean DEVELOP = false;
     // Keep in sync with the <version> in pom.xml; when running from a packaged
     // jar the manifest value wins (see resolveVersion()).
     // Package-private so UpdateChecker can use it as the single source of truth
     // for the running version when the jar manifest carries no Implementation-Version.
-    static final String FALLBACK_VERSION = "1.9.6";
+    static final String FALLBACK_VERSION = "1.9.7";
     private static final String VERSION = DEVELOP ? "Development " + FALLBACK_VERSION : resolveVersion();
 
     /**
@@ -111,73 +90,40 @@ public class MirtoLinkLauncher extends Application {
 
     private final ObservableList<Connection> connectionsList = FXCollections.observableArrayList();
 
-    private TreeView<Connection> connectionsTreeView;
-    private SelectionModel<TreeItem<Connection>> treeSelectionModel;
+    // Extracted UI components + connection controller.
+    private RailView rail;
+    private ConnectionForm form;
+    private ConnectionActions actions;
 
-    private TextField filterField;
-    private TextField groupTextField;
-    private TextField addressTextField;
-    private TextField usernameTextField;
-    private PasswordField passwordField;
+    // Action bar (launch controls, readiness strip, update notice).
     private Button launchButton;
-    private ComboBox<BundledJava> bundledJavaCombo;
-    private ComboBox<HeapMemory> heapSizeCombo;
-    private TextField jvmOptionsTextField;
-    private TextArea notesTextArea;
-    private RadioButton bundledJavaRadio;
-    private RadioButton customJavaRadio;
-    private TextField customJavaTextField;
-    private CheckBox showConsoleCheckBox;
-    private CheckBox clearCacheCheckBox;
-    private Button iconButton;
-    private Text progressText;
+    private Button cancelButton;
     private ProgressBar progressBar;
     private ProgressIndicator progressIndicator;
-    private Button cancelButton;
-    private CheckBox closeWindowCheckBox;
-    private TextField sshTunnelTextField;
-    private Button sshTunnelTestButton;
-    private CheckBox useSshTunnelCheckBox;
-    private Label sshTunnelHelp;
-    private Boolean sshAvailableCache; // PATH scan is done once per session
+    private Text progressText;
+    private HBox statusRow;
+    private HBox updateNotice;
+    private Label updateStatusLabel;
+    private Button openReleaseButton;
+    private Button dismissUpdateButton;
+    private String lastReleaseUrl;
+    private String lastDownloadUrl; // asset matching this OS/arch, when the release has one
+
     // Shared tunnel lifecycle (launch flow + "Test" button) and the launch sequence.
     private final TunnelManager tunnelManager = new TunnelManager();
     private final LaunchOrchestrator launchOrchestrator = new LaunchOrchestrator(tunnelManager);
-    private Button newButton;
-    private Button saveButton;
-    private Button duplicateButton;
-    private Button deleteButton;
-    private Button importButton;
-    private Button exportButton;
-    private Button revertButton;
-    private CheckBox trustSelfSignedCheckBox;
     private volatile boolean isLaunching = false;
     private Stage primaryStage;
     private final String[] startupArgs; // raw application arguments (data dir override)
     private String appDir;     // Application directory
     private File dataFolder;   // "data" folder within appDir
     private File cacheFolder;  // New "cache" folder within appDir
-    private String tempSelectedIcon;  // Temporarily selected icon (before save)
     private ConnectionStore connectionStore; // Persistence layer (load/save/import/export)
     private ConnectionHealth connectionHealth; // background reachability probes
     private UpdateChecker updateChecker;       // new-release notification
-    private Button healthRefreshButton;
-    private Label updateStatusLabel;
-    private Button openReleaseButton;
-    private Button dismissUpdateButton;
-    private String lastReleaseUrl;
-    private String lastDownloadUrl; // asset matching this OS/arch, when the release has one
-    // Snapshot of the selected connection's form values, used to detect unsaved
-    // changes and to implement Discard/Revert.
-    private Map<String, Object> loadedSnapshot;
 
-    // "Time Out" shell (redesign): rail + detail sections + readiness strip.
+    // "Time Out" shell state.
     private BorderPane shellRoot;
-    private ToggleButton themeToggleButton;
-    private VBox detailForm;
-    private VBox emptyState;
-    private HBox updateNotice;
-    private HBox statusRow;
     // Readiness-strip state labels (ADDRESS is the only hard gate; the rest —
     // including the tunnel, by design — are informational and never block launch).
     private Label addressCheckState;
@@ -186,6 +132,7 @@ public class MirtoLinkLauncher extends Application {
     private Label tunnelCheckState;
     private boolean tunnelTestedOk = false;
     private boolean launchWasReady = false;
+    private Boolean sshAvailableCache; // PATH scan is done once per session
 
     /** No-arg constructor required by the JavaFX launcher (see {@link #main}). */
     public MirtoLinkLauncher() {
@@ -221,7 +168,13 @@ public class MirtoLinkLauncher extends Application {
 
         // Background reachability probes: status dots in the connection tree
         connectionHealth = new ConnectionHealth();
-        connectionHealth.setListener((conn, status, message) -> connectionsTreeView.refresh());
+        connectionHealth.setListener((conn, status, message) -> {
+            if (rail != null) {
+                // Re-render the cells only: rebuilding the tree here would drop
+                // the user's selection on every background probe.
+                rail.getTree().refresh();
+            }
+        });
         connectionHealth.startMonitoring(new java.util.HashSet<>());
         // Probe connections as they are loaded/added (initial load included)
         connectionsList.addListener((javafx.collections.ListChangeListener<Connection>) change -> {
@@ -234,623 +187,113 @@ public class MirtoLinkLauncher extends Application {
             }
         });
 
+        connectionsList.addAll(loadConnections());
+
         /* ---------- Shell: rail (left) + detail (right) + action bar (bottom) ---------- */
         BorderPane root = new BorderPane();
         shellRoot = root;
 
-        // Left rail: brand header, filter, connection tree, profile actions.
-        VBox rail = new VBox(10);
-        rail.getStyleClass().add("rail");
-        rail.setPrefWidth(300);
-        rail.setMinWidth(260);
+        rail = new RailView(LAUNCHER_ICON, VERSION, connectionsList, connectionHealth, dataFolder,
+                () -> isLaunching, new RailView.Listener() {
+            @Override
+            public void onNew() {
+                actions.createNewConnection();
+            }
 
-        HBox railHeader = new HBox(8);
-        railHeader.getStyleClass().add("rail-header");
-        ImageView railLogo = new ImageView(LAUNCHER_ICON);
-        railLogo.setFitHeight(28);
-        railLogo.setPreserveRatio(true);
-        VBox titleBox = new VBox(1);
-        Label appTitle = new Label("Mirto-Launcher");
-        appTitle.getStyleClass().add("app-title");
-        Label appVersionLabel = new Label("v" + VERSION);
-        appVersionLabel.getStyleClass().add("app-version");
-        titleBox.getChildren().addAll(appTitle, appVersionLabel);
-        HBox.setHgrow(titleBox, Priority.ALWAYS);
+            @Override
+            public void onImport() {
+                actions.importConnections();
+            }
 
-        themeToggleButton = new ToggleButton(isDarkTheme() ? "Dark" : "Light");
-        themeToggleButton.setSelected(isDarkTheme());
-        themeToggleButton.setTooltip(new Tooltip("Switch between light and dark theme"));
-        themeToggleButton.setOnAction(e -> {
-            boolean dark = themeToggleButton.isSelected();
-            applyTheme(dark);
-            themeToggleButton.setText(dark ? "Dark" : "Light");
-        });
+            @Override
+            public void onExport() {
+                actions.exportConnections();
+            }
 
-        railHeader.getChildren().addAll(railLogo, titleBox, themeToggleButton);
+            @Override
+            public void onRefreshStatus() {
+                if (connectionHealth != null) {
+                    connectionHealth.checkAllNow();
+                }
+            }
 
-        // Sort dropdown: controls the order of groups and connections in the tree.
-        Label sortLabel = new Label("Sort:");
-        sortLabel.getStyleClass().add("rail-section-label");
-        sortLabel.setPadding(new Insets(4, 16, 0, 16));
-        ComboBox<String> sortCombo = new ComboBox<>(FXCollections.observableArrayList(
-                "Name", "Group", "Last launched", "Added date"
-        ));
-        sortCombo.getSelectionModel().select(0);
-        sortCombo.setOnAction(e -> updateTreeViewWithSort(sortCombo.getSelectionModel().getSelectedItem()));
-        sortCombo.setPrefWidth(100);
-        sortCombo.setPromptText("Sort by");
-        HBox sortWrap = new HBox(sortLabel, sortCombo);
-        sortWrap.setPadding(new Insets(0, 16, 4, 16));
-        rail.getChildren().add(sortWrap);
+            @Override
+            public void onThemeToggled(boolean dark) {
+                applyTheme(dark);
+            }
 
-        Label connectionsLabel = new Label("CONNECTIONS");
-        connectionsLabel.getStyleClass().add("rail-section-label");
-        connectionsLabel.setPadding(new Insets(4, 16, 0, 16));
+            @Override
+            public void onLaunchSelected() {
+                launch();
+            }
 
-        filterField = new TextField();
-        filterField.getStyleClass().add("filter-field");
-        filterField.setPromptText("Filter connections...");
-        filterField.setPrefWidth(200);
-        filterField.setMinWidth(200);
-        filterField.setMaxWidth(200);
-        filterField.textProperty().addListener((obs, oldVal, newVal) -> updateTreeViewWithFilter(newVal));
-        // Ctrl+F (or Cmd+F on macOS) moves the focus to the filter field
-        final TextField shortcutFilterField = filterField;
-        shortcutFilterField.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, event -> {
-            if ((event.isControlDown() || event.isMetaDown()) && event.getCode() == javafx.scene.input.KeyCode.F) {
-                shortcutFilterField.requestFocus();
-                shortcutFilterField.positionCaret(shortcutFilterField.getText().length());
-                event.consume();
+            @Override
+            public void onRenameCommitted(Connection conn) {
+                actions.handleRename(conn);
             }
         });
 
-        newButton = new Button("New");
-        newButton.setOnAction(e -> createNewConnection());
-        saveButton = new Button("Save");
-        saveButton.setOnAction(e -> saveCurrentConnection());
-        revertButton = new Button("Revert");
-        revertButton.setDisable(true);
-        revertButton.setTooltip(new Tooltip("Discard unsaved changes and restore the saved values"));
-        revertButton.setOnAction(e -> revertChanges());
-        duplicateButton = new Button("Duplicate");
-        duplicateButton.setOnAction(e -> duplicateConnection());
-        deleteButton = new Button("Delete");
-        deleteButton.setDisable(true);
-        deleteButton.setOnAction(e -> deleteCurrentConnection());
-        healthRefreshButton = new Button("Refresh status");
-        healthRefreshButton.setTooltip(new Tooltip("Check now whether every configured server is reachable"));
-        healthRefreshButton.setOnAction(e -> {
-            if (connectionHealth != null) {
-                connectionHealth.checkAllNow();
+        form = new ConnectionForm(LAUNCHER_ICON, BRIDGELINK_ICON, dataFolder, new ConnectionForm.Listener() {
+            @Override
+            public void onFormChanged() {
+                actions.updateSaveButtonState();
             }
-        });
-        HBox filterWrap = new HBox(filterField);
-        filterWrap.setPadding(new Insets(0, 16, 8, 16));
-        rail.getChildren().addAll(railHeader, connectionsLabel, filterWrap);
 
-        // TreeView setup
-        connectionsTreeView = new TreeView<>();
-        connectionsTreeView.setEditable(true);
-        // Preferred height so the "fit to content" window sizing below always
-        // leaves a usable list of connections visible; Vgrow still expands it.
-        connectionsTreeView.setPrefHeight(240);
-        VBox.setVgrow(connectionsTreeView, Priority.ALWAYS);
+            @Override
+            public void onTunnelTextChanged() {
+                tunnelTestedOk = false; // a changed command is untested again
+            }
 
-        // Cell factory for editing names
-        connectionsTreeView.setCellFactory(treeView -> {
-            TreeCell<Connection> cell = new TextFieldTreeCell<Connection>(new StringConverter<Connection>() {
-                @Override
-                public String toString(Connection conn) {
-                    if (conn == null) return "";
-                    if (conn.getAddress() != null) { // Connection node
-                        return conn.getName() != null ? conn.getName() : "";
-                    } else { // Group node
-                        return conn.getGroup() != null ? conn.getGroup() : "Ungrouped";
-                    }
-                }
+            @Override
+            public void onNew() {
+                actions.createNewConnection();
+            }
 
-                @Override
-                public Connection fromString(String string) {
-                    TreeItem<Connection> item = connectionsTreeView.getSelectionModel().getSelectedItem();
-                    if (item != null && item.getValue() != null && item.getValue().getAddress() != null) {
-                        Connection conn = item.getValue();
-                        conn.setName(string);
-                        return conn;
-                    }
-                    return null;
-                }
-            }) {
-                @Override
-                public void updateItem(Connection item, boolean empty) {
-                    super.updateItem(item, empty);
-                    if (item != null && !empty && item.getIcon() != null && !item.getIcon().trim().isEmpty()) {
-                        String iconName = item.getIcon();
-                        Image iconImage = null;
-                        
-                        // Check if it's BridgeLink.png, load from /images/ resource
-                        if (iconName.equals("BridgeLink.png")) {
-                            try {
-                                iconImage = new Image(getClass().getResourceAsStream("/images/BridgeLink.png"));
-                            } catch (Exception e) {
-                                // Fallback to default icon if resource fails
-                            }
-                        } else {
-                            // Load from data/icons folder for other icons. The name comes
-                            // from the profile file, so it is validated before use.
-                            File icon = IconNames.resolve(new File(dataFolder, "icons"), iconName);
-                            if (icon != null && icon.isFile()) {
-                                try {
-                                    iconImage = new Image(icon.toURI().toString());
-                                } catch (Exception e) {
-                                    // Failed to load file icon
-                                }
-                            }
-                        }
-                        
-                        // Health status mark (drawn circle, shown once the connection has been probed)
-                        javafx.scene.Node healthGraphic = null;
-                        if (connectionHealth != null) {
-                            ConnectionHealth.Status hs = connectionHealth.getStatus(item);
-                            if (hs == ConnectionHealth.Status.REACHABLE || hs == ConnectionHealth.Status.UNREACHABLE) {
-                                Circle dot = new Circle(4);
-                                dot.setFill(hs == ConnectionHealth.Status.REACHABLE
-                                        ? Color.web("#3FA35C") : Color.web("#D24B3E"));
-                                healthGraphic = dot;
-                            }
-                        }
+            @Override
+            public void onSave() {
+                actions.saveCurrentConnection();
+            }
 
-                        if (iconImage != null) {
-                            ImageView value = new ImageView(iconImage);
-                            value.setPreserveRatio(true);
-                            value.setFitHeight(15);
-                            if (healthGraphic != null) {
-                                HBox graphic = new HBox(3, value, healthGraphic);
-                                graphic.setAlignment(Pos.CENTER_LEFT);
-                                setGraphic(graphic);
-                            } else {
-                                setGraphic(value);
-                            }
-                        } else if (healthGraphic != null) {
-                            setGraphic(healthGraphic);
-                        } else {
-                            setGraphic(null);
-                        }
-                    } else {
-                        setGraphic(null);
-                    }
+            @Override
+            public void onRevert() {
+                actions.revertChanges();
+            }
 
-                    // Show the connection notes (and address) as a tooltip on hover
-                    if (item != null && !empty && item.getAddress() != null) {
-                        StringBuilder tip = new StringBuilder();
-                        if (StringUtils.isNotBlank(item.getName())) {
-                            tip.append(item.getName()).append('\n');
-                        }
-                        tip.append(item.getAddress());
-                        if (connectionHealth != null) {
-                            ConnectionHealth.Status hs = connectionHealth.getStatus(item);
-                            if (hs == ConnectionHealth.Status.REACHABLE) {
-                                tip.append("\n\nStatus: reachable (")
-                                   .append(connectionHealth.getStatusMessage(item)).append(')');
-                            } else if (hs == ConnectionHealth.Status.UNREACHABLE) {
-                                tip.append("\n\nStatus: unreachable (")
-                                   .append(connectionHealth.getStatusMessage(item)).append(')');
-                            }
-                        }
-                        if (StringUtils.isNotBlank(item.getNotes())) {
-                            tip.append("\n\nNotes:\n").append(item.getNotes());
-                        }
-                        setTooltip(new Tooltip(tip.toString()));
-                    } else {
-                        setTooltip(null);
-                    }
-                }
-            };
+            @Override
+            public void onDuplicate() {
+                actions.duplicateConnection();
+            }
 
-            cell.setOnMouseClicked(event -> {
-                if (event.getClickCount() == 2 && !cell.isEmpty()) {
-                    Connection conn = cell.getItem();
-                    if (conn != null && conn.getAddress() != null) { // Only act on connections, not groups
-                        if (isLaunching) {
-                            return;
-                        }
-                        // Double-click launches the connection directly; use F2 to rename.
-                        treeSelectionModel.select(cell.getTreeItem());
-                        launch();
-                    }
-                }
-            });
-            return cell;
-        });
+            @Override
+            public void onDelete() {
+                actions.deleteCurrentConnection();
+            }
 
-        // Handle edit commit
-        connectionsTreeView.setOnEditCommit(event -> {
-            Connection conn = event.getNewValue();
-            if (conn != null && conn.getAddress() != null) {
-                String newName = StringUtils.trim(conn.getName());
-                boolean exists = connectionsList.stream().anyMatch(c ->
-                        !StringUtils.equals(c.getId(), conn.getId()) &&
-                                StringUtils.equalsIgnoreCase(c.getName(), newName));
-                if (!exists) {
-                    conn.setName(newName);
-                    saveConnections();
-                    updateTreeView();
-                } else {
-                    // Name clash: the stored name stays untouched; rebuild the tree so
-                    // the cell shows the real value again, then tell the user why.
-                    updateTreeView();
-                    showAlert("A connection with that name already exists.");
-                }
+            @Override
+            public void onTestTunnel() {
+                testSshTunnel();
+            }
+
+            @Override
+            public void onPickIcon() {
+                actions.pickIcon();
             }
         });
 
-        connectionsList.addAll(loadConnections());
+        actions = new ConnectionActions(stage, LAUNCHER_ICON, BRIDGELINK_ICON, connectionsList, connectionStore,
+                connectionHealth, form, rail, () -> isLaunching, this::refreshActionStates,
+                this::showAlert, dataFolder);
 
-        // Build tree structure
-        TreeItem<Connection> rootTree = new TreeItem<>(null);
-        rootTree.setExpanded(true);
-        connectionsTreeView.setRoot(rootTree);
-        connectionsTreeView.setShowRoot(false);
-
-        updateTreeView();
-
-        // Selection model
-        treeSelectionModel = connectionsTreeView.getSelectionModel(); // Corrected type usage
-        treeSelectionModel.selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+        // Selection model: form + profile buttons follow the tree selection.
+        rail.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
             Connection selectedConn = newVal != null ? newVal.getValue() : null;
-            boolean isConnection = selectedConn != null && selectedConn.getAddress() != null;
-
-            // Only clear temporary icon when switching to a different connection
             Connection oldConn = oldVal != null ? oldVal.getValue() : null;
             boolean connectionChanged = selectedConn != oldConn;
-            if (connectionChanged) {
-                tempSelectedIcon = null;
-            }
-
-            if (isConnection) {
-                updateUIFromConnection(selectedConn);
-                takeFormSnapshot();
-            } else {
-                groupTextField.setText("");
-                addressTextField.setText("");
-                usernameTextField.setText("");
-                passwordField.setText("");
-                showConsoleCheckBox.setSelected(false);
-                bundledJavaCombo.getSelectionModel().select(0);
-                heapSizeCombo.getSelectionModel().select(1);
-                jvmOptionsTextField.setText("");
-                notesTextArea.setText("");
-                sshTunnelTextField.setText("");
-                useSshTunnelCheckBox.setSelected(true);
-                clearCacheCheckBox.setSelected(false);
-                trustSelfSignedCheckBox.setSelected(false);
-                // Reset radio buttons to bundled and update control states
-                bundledJavaRadio.setSelected(true);
-                customJavaTextField.setText("");
-                updateJavaControlStates();
-                loadedSnapshot = null;
-            }
-
-            saveButton.setDisable(true);
-            revertButton.setDisable(true);
-            duplicateButton.setDisable(!isConnection);
-            deleteButton.setDisable(!isConnection);
-            refreshActionStates();
-            // Show the form when a connection is selected, otherwise the empty state.
-            if (detailForm != null && emptyState != null) {
-                detailForm.setVisible(isConnection);
-                detailForm.setManaged(isConnection);
-                emptyState.setVisible(!isConnection);
-                emptyState.setManaged(!isConnection);
-            }
-            groupTextField.setDisable(!isConnection);
-            addressTextField.setDisable(!isConnection);
-            usernameTextField.setDisable(!isConnection);
-            passwordField.setDisable(!isConnection);
-            jvmOptionsTextField.setDisable(!isConnection);
-            notesTextArea.setDisable(!isConnection);
-            sshTunnelTextField.setDisable(!isConnection);
-            sshTunnelTestButton.setDisable(!isConnection);
-            useSshTunnelCheckBox.setDisable(!isConnection);
-            showConsoleCheckBox.setDisable(!isConnection);
-            trustSelfSignedCheckBox.setDisable(!isConnection);
-
-            // Don't directly control bundledJavaCombo and customJavaTextField here
-            // Let updateJavaControlStates() handle them based on radio button selection
-            // But disable radio buttons if no connection is selected
-            bundledJavaRadio.setDisable(!isConnection);
-            customJavaRadio.setDisable(!isConnection);
-            
-            // Only if no connection is selected, disable both Java controls
-            if (!isConnection) {
-                bundledJavaCombo.setDisable(true);
-                heapSizeCombo.setDisable(true);
-                customJavaTextField.setDisable(true);
-            } else {
-                heapSizeCombo.setDisable(false);
-                // Let updateJavaControlStates() handle bundledJavaCombo and customJavaTextField
-            }
-
-            exportButton.setDisable(connectionsList.isEmpty());
+            actions.handleSelectionChanged(selectedConn, connectionChanged);
         });
 
-        // Rail footer: profile management actions.
-        importButton = new Button("Import");
-        importButton.setOnAction(e -> importConnections());
-        exportButton = new Button("Export");
-        exportButton.setOnAction(e -> exportConnections());
-        exportButton.setDisable(true);
-        // 2x2 grid so all four actions fit the narrow rail without truncation.
-        GridPane railFooter = new GridPane();
-        railFooter.getStyleClass().add("rail-footer");
-        railFooter.setHgap(8);
-        railFooter.setVgap(8);
-        ColumnConstraints colA = new ColumnConstraints();
-        colA.setHgrow(Priority.ALWAYS);
-        ColumnConstraints colB = new ColumnConstraints();
-        colB.setHgrow(Priority.ALWAYS);
-        railFooter.getColumnConstraints().addAll(colA, colB);
-        railFooter.add(newButton, 0, 0);
-        railFooter.add(importButton, 1, 0);
-        railFooter.add(exportButton, 0, 1);
-        railFooter.add(healthRefreshButton, 1, 1);
-
-        VBox.setVgrow(connectionsTreeView, Priority.ALWAYS);
-        rail.getChildren().add(connectionsTreeView);
-        rail.getChildren().add(railFooter);
-
-        /* ---------- Detail pane (right) ---------- */
-
-        // Profile toolbar: per-connection actions.
-        HBox profileToolbar = new HBox(8);
-        profileToolbar.getStyleClass().add("profile-toolbar");
-        deleteButton.getStyleClass().add("btn-danger");
-        Region toolbarSpacer = new Region();
-        HBox.setHgrow(toolbarSpacer, Priority.ALWAYS);
-        profileToolbar.getChildren().addAll(saveButton, revertButton, duplicateButton, deleteButton, toolbarSpacer);
-
-        // Section: SERVER (address, credentials, notes).
-        VBox serverSection = new VBox(4);
-        serverSection.getStyleClass().add("section");
-        serverSection.getChildren().add(sectionHeader("SERVER"));
-
-        // Group row
-        HBox groupRow = new HBox(10);
-        Label groupLabel = new Label("Group:");
-        groupTextField = new TextField();
-        groupTextField.textProperty().addListener((obs, oldVal, newVal) -> updateSaveButtonState());
-        groupRow.getChildren().addAll(groupLabel, groupTextField);
-        HBox.setHgrow(groupTextField, Priority.ALWAYS);
-
-        // Address row
-        HBox addressRow = new HBox(10);
-        Label addressLabel = new Label("Address:");
-        addressTextField = new TextField("https://localhost:8443");
-        addressTextField.setPromptText("https://server:port");
-        addressTextField.textProperty().addListener((obs, oldVal, newVal) -> updateSaveButtonState());
-        addressRow.getChildren().addAll(addressLabel, addressTextField);
-        HBox.setHgrow(addressTextField, Priority.ALWAYS);
-
-        // Credential row
-        HBox credentialsRow = new HBox(10);
-        Label usernameLabel = new Label("Username:");
-        usernameTextField = new TextField();
-        usernameTextField.textProperty().addListener((obs, oldVal, newVal) -> updateSaveButtonState());
-        Label passwordLabel = new Label("Password:");
-        passwordField = new PasswordField();
-        passwordField.textProperty().addListener((obs, oldVal, newVal) -> updateSaveButtonState());
-        credentialsRow.getChildren().addAll(usernameLabel, usernameTextField, passwordLabel, passwordField);
-        HBox.setHgrow(usernameTextField, Priority.ALWAYS);
-        HBox.setHgrow(passwordField, Priority.ALWAYS);
-
-        // Section: RUNTIME (Java home, heap, JVM options).
-        VBox runtimeSection = new VBox(4);
-        runtimeSection.getStyleClass().add("section");
-        runtimeSection.getChildren().add(sectionHeader("RUNTIME"));
-
-        // Java Home row with radio buttons, combo box, and text field
-        HBox javaHomeRow = new HBox(10);
-        Label javaHomeLabel = new Label("Java Home:");
-        ToggleGroup javaTypeGroup = new ToggleGroup();
-        bundledJavaRadio = new RadioButton("Bundled");
-        bundledJavaRadio.setToggleGroup(javaTypeGroup);
-        bundledJavaRadio.setSelected(true);
-        customJavaRadio = new RadioButton("Custom");
-        customJavaRadio.setToggleGroup(javaTypeGroup);
-        
-        bundledJavaCombo = new ComboBox<>(FXCollections.observableArrayList(
-                new BundledJava("Java 17"),
-                new BundledJava("Java 8")
-        ));
-        bundledJavaCombo.getSelectionModel().select(0);
-        bundledJavaCombo.setOnAction(e -> updateSaveButtonState());
-
-        // Custom Java text field
-        customJavaTextField = new TextField();
-        customJavaTextField.setPromptText("Enter custom Java home path (e.g., /usr/lib/jvm/java-11)");
-        customJavaTextField.setDisable(true); // Start disabled
-        customJavaTextField.textProperty().addListener((obs, oldVal, newVal) -> updateSaveButtonState());
-
-        javaHomeRow.getChildren().addAll(javaHomeLabel, bundledJavaRadio, customJavaRadio, bundledJavaCombo, customJavaTextField);
-        HBox.setHgrow(bundledJavaCombo, Priority.ALWAYS);
-        HBox.setHgrow(customJavaTextField, Priority.ALWAYS);
-
-        // Heap Size row
-        HBox heapSizeRow = new HBox(10);
-        Label heapSizeLabel = new Label("Max Heap Size:");
-        heapSizeCombo = new ComboBox<>(FXCollections.observableArrayList(
-                new HeapMemory("256m", "256 MB"),
-                new HeapMemory("512m", "512 MB"),
-                new HeapMemory("1g", "1 GB"),
-                new HeapMemory("2g", "2 GB"),
-                new HeapMemory("4g", "4 GB")
-        ));
-        heapSizeCombo.getSelectionModel().select(1);
-        heapSizeCombo.setOnAction(e -> updateSaveButtonState());
-        heapSizeRow.getChildren().addAll(heapSizeLabel, heapSizeCombo);
-        HBox.setHgrow(heapSizeCombo, Priority.ALWAYS);
-
-        // Radio button event handlers to enable/disable appropriate fields
-        bundledJavaRadio.setOnAction(e -> {
-            updateJavaControlStates();
-            updateSaveButtonState();
-        });
-
-        customJavaRadio.setOnAction(e -> {
-            updateJavaControlStates();
-            updateSaveButtonState();
-        });
-
-        // JVM options row
-        HBox jvmOptionsRow = new HBox(10);
-        Label jvmOptionsLabel = new Label("JVM Options:");
-        jvmOptionsTextField = new TextField("");
-        jvmOptionsTextField.textProperty().addListener((obs, oldVal, newVal) -> updateSaveButtonState());
-        jvmOptionsRow.getChildren().addAll(jvmOptionsLabel, jvmOptionsTextField);
-        HBox.setHgrow(jvmOptionsTextField, Priority.ALWAYS);
-
-        // Notes row
-        HBox notesRow = new HBox(10);
-        Label notesLabel = new Label("Notes:");
-        notesTextArea = new TextArea("");
-        notesTextArea.setPromptText("Enter notes about this connection...");
-        notesTextArea.setPrefRowCount(3);
-        notesTextArea.setWrapText(true);
-        notesTextArea.setMaxHeight(80);
-        notesTextArea.textProperty().addListener((obs, oldVal, newVal) -> updateSaveButtonState());
-        notesRow.getChildren().addAll(notesLabel, notesTextArea);
-        notesRow.setAlignment(Pos.TOP_LEFT);
-        HBox.setHgrow(notesTextArea, Priority.ALWAYS);
-
-        HBox consoleRow = new HBox(10);
-        Label consoleLabel = new Label("Show Java Console:");
-        showConsoleCheckBox = new CheckBox();
-        showConsoleCheckBox.setSelected(false);
-        showConsoleCheckBox.setOnAction(e -> updateSaveButtonState());
-        Label clearCacheLabel = new Label("Clear Java Cache:");
-        clearCacheCheckBox = new CheckBox();
-        clearCacheCheckBox.setSelected(false);
-        clearCacheCheckBox.setOnAction(e -> updateSaveButtonState());
-        trustSelfSignedCheckBox = new CheckBox("Trust self-signed certificate (insecure)");
-        trustSelfSignedCheckBox.setSelected(false);
-        trustSelfSignedCheckBox.setTooltip(new Tooltip(
-                "Disables SSL certificate and hostname verification for this connection.\n" +
-                "Only enable it for servers using self-signed certificates; it makes the\n" +
-                "connection vulnerable to man-in-the-middle attacks."));
-        trustSelfSignedCheckBox.setOnAction(e -> updateSaveButtonState());
-        consoleRow.getChildren().addAll(consoleLabel, showConsoleCheckBox, clearCacheLabel, clearCacheCheckBox);
-
-        // Security options row
-        HBox securityRow = new HBox(10);
-        securityRow.getChildren().addAll(trustSelfSignedCheckBox);
-        securityRow.setAlignment(Pos.CENTER_LEFT);
-
-        // Section: ACCESS & LAUNCH (tunnel, security flags, console, icon).
-        VBox accessSection = new VBox(4);
-        accessSection.getStyleClass().add("section");
-        accessSection.getChildren().add(sectionHeader("ACCESS & LAUNCH"));
-
-        // SSH tunnel row: optional "ssh -L ..." command to jump through a tunnel
-        HBox sshTunnelRow = new HBox(10);
-        Label sshTunnelLabel = new Label("SSH Tunnel:");
-        sshTunnelTextField = new TextField();
-        sshTunnelTextField.setPromptText("e.g. ssh -L 8443:mirth.prova.it:8443 root@node01.picopalla.it (leave empty for direct connection)");
-        sshTunnelTextField.textProperty().addListener((obs, oldVal, newVal) -> {
-            tunnelTestedOk = false; // a changed command is untested again
-            updateSaveButtonState();
-        });
-        sshTunnelTextField.setTooltip(new Tooltip(
-                "Optional SSH local-port-forwarding command used to reach the server\n" +
-                "through a tunnel (jump). Example:\n" +
-                "  ssh -L 8443:mirth.prova.it:8443 root@node01.picopalla.it\n" +
-                "Supported options: -L (required), -p <port>, -i <keyfile>, -N, -f.\n" +
-                "At Launch an \"ssh -N\" process is started in the background and the\n" +
-                "address is rewritten to http://localhost:<localport>; the tunnel is\n" +
-                "closed automatically when BridgeLink exits.\n" +
-                "Use Test to verify the command syntax and that the tunnel opens."));
-        sshTunnelTestButton = new Button("Test");
-        sshTunnelTestButton.setTooltip(new Tooltip("Opens the tunnel, verifies the port is listening, then closes it"));
-        sshTunnelTestButton.setOnAction(e -> testSshTunnel());
-        useSshTunnelCheckBox = new CheckBox("Use SSH tunnel");
-        useSshTunnelCheckBox.setSelected(true);
-        useSshTunnelCheckBox.setTooltip(new Tooltip(
-                "When checked, BridgeLink opens its own \"ssh -N\" forward at launch.\n" +
-                "Uncheck when an external forward (e.g. stunnel) already exposes the local port:\n" +
-                "BridgeLink will then connect through localhost:<localport> from your -L spec\n" +
-                "instead of opening a competing ssh process."));
-        useSshTunnelCheckBox.setOnAction(e -> updateSaveButtonState());
-        sshTunnelRow.getChildren().addAll(sshTunnelLabel, sshTunnelTextField, sshTunnelTestButton, useSshTunnelCheckBox);
-        HBox.setHgrow(sshTunnelTextField, Priority.ALWAYS);
-
-        // Shown only when a tunnel is configured but no ssh client is in PATH:
-        // Windows ships OpenSSH as an optional feature, so this is common there.
-        sshTunnelHelp = new Label("OpenSSH client not found in PATH: the SSH tunnel needs it. "
-                + "Windows: Settings \u2192 Apps \u2192 Optional features \u2192 add \"OpenSSH Client\" "
-                + "(or run: winget install Microsoft.OpenSSH).");
-        sshTunnelHelp.getStyleClass().add("field-warning");
-        sshTunnelHelp.setWrapText(true);
-        sshTunnelHelp.setVisible(false);
-        sshTunnelHelp.setManaged(false);
-        VBox sshTunnelBlock = new VBox(4, sshTunnelRow, sshTunnelHelp);
-
-        // Icon selection row
-        HBox iconRow = new HBox(10);
-        Label iconSelectionLabel = new Label("Icon:");
-
-        // Create icon button with default icon image
-        iconButton = new Button();
-        iconButton.setPrefSize(32, 32);
-        iconButton.setMinSize(32, 32);
-        iconButton.setMaxSize(32, 32);
-        iconButton.getStyleClass().add("icon-button");
-
-        // Set default icon
-        ImageView defaultIconView = new ImageView(LAUNCHER_ICON);
-        defaultIconView.setFitWidth(24);
-        defaultIconView.setFitHeight(24);
-        defaultIconView.setPreserveRatio(true);
-        iconButton.setGraphic(defaultIconView);
-        iconButton.setOnAction(e -> {
-            IconSelectionDialog iconDialog = new IconSelectionDialog(
-                primaryStage,
-                dataFolder,
-                BRIDGELINK_ICON,
-                this::updateIconSelection
-            );
-            iconDialog.show();
-        });
-
-        iconRow.getChildren().addAll(iconSelectionLabel, iconButton);
-        iconRow.setAlignment(Pos.CENTER_LEFT);
-
-        serverSection.getChildren().addAll(groupRow, addressRow, credentialsRow, notesRow);
-        runtimeSection.getChildren().addAll(javaHomeRow, heapSizeRow, jvmOptionsRow);
-        accessSection.getChildren().addAll(sshTunnelBlock, securityRow, consoleRow, iconRow);
-
-        // Empty state shown when no connection is selected.
-        emptyState = new VBox(12);
-        emptyState.getStyleClass().add("empty-state");
-        ImageView emptyLogo = new ImageView(LAUNCHER_ICON);
-        emptyLogo.setFitHeight(48);
-        emptyLogo.setPreserveRatio(true);
-        Label emptyTitle = new Label("No server selected");
-        emptyTitle.getStyleClass().add("empty-title");
-        Label emptyHint = new Label("Pick a connection from the list, or create a new one to get started.");
-        emptyHint.getStyleClass().add("empty-hint");
-        Button emptyNewButton = new Button("New Connection");
-        emptyNewButton.getStyleClass().add("btn-primary");
-        emptyNewButton.setOnAction(e -> createNewConnection());
-        emptyState.getChildren().addAll(emptyLogo, emptyTitle, emptyHint, emptyNewButton);
-
-        detailForm = new VBox(0);
-        detailForm.getChildren().addAll(profileToolbar, serverSection, runtimeSection, accessSection);
-        // Start on the empty state; selecting a connection reveals the form.
-        detailForm.setVisible(false);
-        detailForm.setManaged(false);
-
-        VBox detail = new VBox(0);
-        detail.getStyleClass().add("detail");
-        detail.getChildren().addAll(detailForm, emptyState);
-        ScrollPane detailScroll = new ScrollPane(detail);
+        // Detail pane (right): the extracted connection form.
+        ScrollPane detailScroll = new ScrollPane(form.getRoot());
         detailScroll.getStyleClass().add("detail-scroll");
         detailScroll.setFitToWidth(true);
         detailScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
@@ -885,7 +328,7 @@ public class MirtoLinkLauncher extends Application {
         runtimeCheckState = makeCheckItem(readinessStrip, "RUNTIME");
         tunnelCheckState = makeCheckItem(readinessStrip, "TUNNEL");
 
-        closeWindowCheckBox = new CheckBox("Close after launch");
+        CheckBox closeWindowCheckBox = form.getCloseWindowCheckBox();
 
         // Update notice strip (hidden until a newer release is found).
         updateStatusLabel = new Label("");
@@ -916,15 +359,15 @@ public class MirtoLinkLauncher extends Application {
         setProgressControlsVisible(false);
 
         // Assemble shell: rail | detail / action bar.
-        root.setLeft(rail);
+        root.setLeft(rail.getRoot());
         root.setCenter(detailScroll);
         root.setBottom(actionbar);
 
         // Select first connection
         if (!connectionsList.isEmpty()) {
-            TreeItem<Connection> firstGroup = connectionsTreeView.getRoot().getChildren().get(0);
+            TreeItem<Connection> firstGroup = rail.getGroupItems().get(0);
             if (firstGroup != null && !firstGroup.getChildren().isEmpty()) {
-                treeSelectionModel.select(firstGroup.getChildren().get(0));
+                rail.select(firstGroup.getChildren().get(0));
             }
         }
 
@@ -939,9 +382,9 @@ public class MirtoLinkLauncher extends Application {
 
         // Capture the initial snapshot so the dirty-tracking (Save/Revert) works
         // from the very first selection made above.
-        takeFormSnapshot();
-        saveButton.setDisable(true);
-        revertButton.setDisable(true);
+        actions.takeSnapshot();
+        form.getSaveButton().setDisable(true);
+        form.getRevertButton().setDisable(true);
 
         // Initialize readiness strip + Launch availability for the current
         // (possibly empty) selection — otherwise they stay at their defaults.
@@ -950,15 +393,15 @@ public class MirtoLinkLauncher extends Application {
         // Keyboard shortcuts. SHORTCUT maps to Cmd on macOS and Ctrl elsewhere,
         // so the same bindings feel native on all three platforms.
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.S, KeyCombination.SHORTCUT_DOWN),
-                () -> { if (!isLaunching) saveCurrentConnection(); });
+                () -> { if (!isLaunching) actions.saveCurrentConnection(); });
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.N, KeyCombination.SHORTCUT_DOWN),
-                () -> createNewConnection());
+                () -> actions.createNewConnection());
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.DELETE, KeyCombination.SHORTCUT_DOWN),
-                () -> deleteCurrentConnection());
+                () -> actions.deleteCurrentConnection());
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.ENTER, KeyCombination.SHORTCUT_DOWN),
                 () -> { if (!isLaunching) launch(); });
 
-        newButton.requestFocus();
+        rail.getNewButton().requestFocus();
 
         // Check write permissions to "data" and "cache" folders after showing the application
         checkWritePermissions(stage);
@@ -989,13 +432,6 @@ public class MirtoLinkLauncher extends Application {
     }
 
     /* ================= "Time Out" shell helpers ================= */
-
-    /** Section header label for the detail pane. */
-    private Label sectionHeader(String text) {
-        Label l = new Label(text);
-        l.getStyleClass().add("section-title");
-        return l;
-    }
 
     /** Adds one "LABEL + state" item to the readiness strip; returns the state label. */
     private Label makeCheckItem(HBox strip, String labelText) {
@@ -1028,27 +464,27 @@ public class MirtoLinkLauncher extends Application {
     private void updateReadinessStrip() {
         if (addressCheckState == null) return; // strip not built yet
 
-        String address = addressTextField.getText().trim();
+        String address = form.getAddressField().getText().trim();
         setCheckState(addressCheckState, address.isEmpty() ? "missing" : "ready",
                 address.isEmpty() ? CheckKind.FLAGGED : CheckKind.CLEARED);
 
-        boolean credsSet = !usernameTextField.getText().trim().isEmpty()
-                || (passwordField.getText() != null && !passwordField.getText().isEmpty());
+        boolean credsSet = !form.getUsernameField().getText().trim().isEmpty()
+                || (form.getPasswordField().getText() != null && !form.getPasswordField().getText().isEmpty());
         setCheckState(credentialCheckState, credsSet ? "set" : "not set", CheckKind.INFO);
 
         String runtime;
-        if (customJavaRadio.isSelected()) {
-            runtime = customJavaTextField.getText().trim().isEmpty() ? "custom — path missing" : "custom JDK";
+        if (form.getCustomJavaRadio().isSelected()) {
+            runtime = form.getCustomJavaField().getText().trim().isEmpty() ? "custom — path missing" : "custom JDK";
         } else {
-            BundledJava bj = bundledJavaCombo.getValue();
-            runtime = (bj != null ? bj.toString() : "bundled") + " · " + heapSizeCombo.getValue().toString();
+            BundledJava bj = form.getBundledJavaCombo().getValue();
+            runtime = (bj != null ? bj.toString() : "bundled") + " · " + form.getHeapSizeCombo().getValue().toString();
         }
         setCheckState(runtimeCheckState, runtime, CheckKind.INFO);
 
         // Tunnel is informational only: its presence or absence never blocks launch.
-        String tunnelCmd = sshTunnelTextField.getText().trim();
+        String tunnelCmd = form.getSshTunnelField().getText().trim();
         boolean sshMissing = !tunnelCmd.isEmpty() && !sshAvailable();
-        setSshHelpVisible(sshMissing);
+        form.setSshHelpVisible(sshMissing);
         if (tunnelCmd.isEmpty()) {
             setCheckState(tunnelCheckState, "none", CheckKind.INFO);
         } else if (sshMissing) {
@@ -1070,20 +506,11 @@ public class MirtoLinkLauncher extends Application {
         return cached;
     }
 
-    private void setSshHelpVisible(boolean visible) {
-        if (sshTunnelHelp == null) {
-            return;
-        }
-        sshTunnelHelp.setVisible(visible);
-        sshTunnelHelp.setManaged(visible);
-    }
-
     /** Launch availability: a selected connection with a non-empty address. */
     private void updateLaunchState() {
         if (launchButton == null || isLaunching) return;
-        TreeItem<Connection> sel = connectionsTreeView.getSelectionModel().getSelectedItem();
-        boolean isConn = sel != null && sel.getValue() != null && sel.getValue().getAddress() != null;
-        boolean ready = isConn && !addressTextField.getText().trim().isEmpty();
+        Connection selected = rail.getSelectedConnection();
+        boolean ready = selected != null && !form.getAddressField().getText().trim().isEmpty();
         if (ready && !launchWasReady) {
             igniteLaunchButton(); // the one authored moment: Launch ignites when cleared
         }
@@ -1148,9 +575,10 @@ public class MirtoLinkLauncher extends Application {
 
         File appRoot = new File(appDir);
         File baseDir = appRoot;
-        // System install locations (/opt/... on Linux, Program Files on Windows)
-        // are usually not writable by regular users: keep user data in the home
-        // directory instead so settings survive and can always be saved.
+        // System install locations (/opt/... on Linux, /Applications on macOS,
+        // Program Files on Windows) are usually not writable by regular users:
+        // keep user data in the platform's per-user folder instead so settings
+        // survive and can always be saved.
         if (!AppDirs.isWritableBase(appRoot)) {
             baseDir = AppDirs.dataHome();
             LOG.warn("Application folder is not writable ({}); storing data in {}", appDir, baseDir);
@@ -1238,279 +666,27 @@ public class MirtoLinkLauncher extends Application {
         alert.showAndWait();
     }
 
-    private void updateTreeView() {
-        updateTreeViewWithFilter(filterField != null ? filterField.getText() : "");
-    }
-
-    private void updateTreeViewWithFilter(String filter) {
-        TreeItem<Connection> root = connectionsTreeView.getRoot();
-        if (root == null) {
-            root = new TreeItem<>(null);
-            root.setExpanded(true);
-            connectionsTreeView.setRoot(root);
-            connectionsTreeView.setShowRoot(false);
-        }
-        root.getChildren().clear();
-
-        Map<String, TreeItem<Connection>> groupItems = new TreeMap<>();
-        String filterLower = filter.toLowerCase(Locale.ROOT).trim();
-
-        for (Connection conn : connectionsList) {
-            String groupName = StringUtils.isBlank(conn.getGroup()) ? "Ungrouped" : conn.getGroup();
-            String name = conn.getName() != null ? conn.getName() : "";
-
-            if (filterLower.isEmpty() || name.toLowerCase().contains(filterLower) || groupName.toLowerCase().contains(filterLower)) {
-                TreeItem<Connection> groupItem = groupItems.computeIfAbsent(groupName,
-                        k -> {
-                            Connection groupConn = new Connection(null, "", null, null, null, null, null,
-                                    null, false, false, null, false, null, false, null, null, groupName, null, false, false, null, false, null);
-                            TreeItem<Connection> item = new TreeItem<>(groupConn);
-                            item.setExpanded(true);
-                            return item;
-                        });
-
-                TreeItem<Connection> connItem = new TreeItem<>(conn);
-                groupItem.getChildren().add(connItem);
-
-                if (!root.getChildren().contains(groupItem)) {
-                    root.getChildren().add(groupItem);
-                }
-            }
-        }
-    }
-
-    /** Sorts the connections tree by the given criterion. */
-    private void updateTreeViewWithSort(String sortBy) {
-        TreeItem<Connection> root = connectionsTreeView.getRoot();
-        if (root == null) return;
-        root.getChildren().clear();
-
-        // Group then sort
-        Map<String, List<Connection>> grouped = new TreeMap<>();
-        for (Connection conn : connectionsList) {
-            String groupName = StringUtils.isBlank(conn.getGroup()) ? "Ungrouped" : conn.getGroup();
-            grouped.computeIfAbsent(groupName, k -> new ArrayList<>()).add(conn);
-        }
-
-        for (List<Connection> conns : grouped.values()) {
-            if ("Name".equals(sortBy)) {
-                conns.sort(Comparator.comparing(c -> StringUtils.defaultString(c.getName())));
-            } else if ("Last launched".equals(sortBy)) {
-                conns.sort((a, b) -> Long.compare(b.getLastLaunchedMs(), a.getLastLaunchedMs()));
-            } else if ("Added date".equals(sortBy)) {
-                conns.sort(Comparator.comparing(Connection::getId));
-            } else { // Group or default
-                conns.sort(Comparator.comparing(c -> StringUtils.defaultString(c.getName())));
-            }
-        }
-
-        // Now build the tree in sorted group order
-        for (Map.Entry<String, List<Connection>> entry : grouped.entrySet()) {
-            String groupName = entry.getKey();
-            TreeItem<Connection> groupItem = new TreeItem<>(new Connection(null, "", null, null, null, null, null,
-                    null, false, false, null, false, null, false, null, null, groupName, null, false, false, null, false, null));
-            groupItem.setExpanded(true);
-            for (Connection conn : entry.getValue()) {
-                groupItem.getChildren().add(new TreeItem<>(conn));
-            }
-            root.getChildren().add(groupItem);
-        }
-    }
-
-    private void createNewConnection() {
-        if (!isLaunching) {
-            String newName = "New Connection";
-            int counter = 1;
-            while (nameExists(newName)) {
-                newName = "New Connection " + counter++;
-            }
-
-            TextInputDialog dialog = new TextInputDialog(newName);
-            dialog.setTitle("New Connection");
-            dialog.setHeaderText("Enter connection name:");
-            Stage dialogStage = (Stage) dialog.getDialogPane().getScene().getWindow();
-            dialogStage.getIcons().add(LAUNCHER_ICON);
-
-            dialog.showAndWait().ifPresent(name -> {
-                addConnectionWithName(name);
-                updateTreeView();
-                Connection newConn = connectionsList.stream()
-                        .filter(conn -> conn.getName().equals(name))
-                        .findFirst()
-                        .orElse(null);
-                if (newConn != null) {
-                    TreeItem<Connection> newItem = findTreeItem(newConn);
-                    if (newItem != null) {
-                        treeSelectionModel.select(newItem);
-                    }
-                }
-            });
-        }
-    }
-
-    private void addConnectionWithName(String name) {
-        if (StringUtils.isNotBlank(name)) {
-            String finalName = name;
-            int cnt = 1;
-            while (nameExists(finalName)) {
-                finalName = name + " Copy " + cnt++;
-            }
-            addConnection(finalName, "", "BUNDLED", "Java 17", "", "512m", "", false, "", false, "", false, "", "", "", "", false, "", false, "");
-        }
-    }
-
-    private void updateJavaControlStates() {
-        if (customJavaRadio.isSelected()) {
-            bundledJavaCombo.setDisable(true);
-            customJavaTextField.setDisable(false);
-        } else {
-            bundledJavaCombo.setDisable(false);
-            customJavaTextField.setDisable(true);
-        }
-    }
-
-    private void saveCurrentConnection() {
-        if (!isLaunching) {
-            TreeItem<Connection> selectedItem = connectionsTreeView.getSelectionModel().getSelectedItem();
-            if (selectedItem != null && selectedItem.getValue().getAddress() != null) {
-                Connection currentConnection = selectedItem.getValue();
-
-                updateConnectionFromUI(currentConnection);
-                updateTreeView();
-                connectionsTreeView.refresh();
-                saveButton.setDisable(true);
-                saveConnections();
-                takeFormSnapshot(); // changes are persisted: reset the dirty state
-
-                TreeItem<Connection> newSelectedItem = findTreeItem(currentConnection);
-                if (newSelectedItem != null) {
-                    treeSelectionModel.select(newSelectedItem);
-                }
-                
-                // Ensure the Java control states remain correct after saving
-                updateJavaControlStates();
-            }
-        }
-    }
-
-    private void duplicateConnection() {
-        if (!isLaunching) {
-            TextInputDialog dialog = new TextInputDialog("New Connection");
-            dialog.setTitle("Duplicate Connection");
-            dialog.setHeaderText("Enter new connection name:");
-            Stage dialogStage = (Stage) dialog.getDialogPane().getScene().getWindow();
-            dialogStage.getIcons().add(LAUNCHER_ICON);
-
-            dialog.showAndWait().ifPresent(name -> {
-                if (StringUtils.isNotBlank(name)) {
-                    TreeItem<Connection> selectedItem = connectionsTreeView.getSelectionModel().getSelectedItem();
-                    Connection source = (selectedItem != null) ? selectedItem.getValue() : null;
-
-                    String finalName = name;
-                    int cnt = 1;
-                    while (nameExists(finalName)) {
-                        finalName = name + " Copy " + cnt++;
-                    }
-                    // Duplicate the selected connection preserving all its properties
-                    // (icon, group, JVM options, notes, ...), overriding only id and name.
-                    Connection newConn;
-                    if (source != null && source.getAddress() != null) {
-                        newConn = new Connection(source);
-                    } else {
-                        newConn = new Connection();
-                        updateConnectionFromUI(newConn);
-                    }
-                    newConn.setId(UUID.randomUUID().toString());
-                    newConn.setName(finalName);
-                    connectionsList.add(newConn);
-                    updateTreeView();
-                    saveConnections();
-                    treeSelectionModel.select(findTreeItem(newConn));
-                }
-            });
-        }
-    }
-
-    private void deleteCurrentConnection() {
-        if (!isLaunching) {
-            TreeItem<Connection> selectedItem = connectionsTreeView.getSelectionModel().getSelectedItem();
-            if (selectedItem != null && selectedItem.getValue().getAddress() != null) {
-                Connection selected = selectedItem.getValue();
-                String originalGroup = StringUtils.isBlank(selected.getGroup()) ? "Ungrouped" : selected.getGroup();
-
-                Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
-                alert.setTitle("Delete Connection");
-                alert.setHeaderText("Confirm deletion?");
-                Stage dialogStage = (Stage) alert.getDialogPane().getScene().getWindow();
-                dialogStage.getIcons().add(LAUNCHER_ICON);
-
-                alert.showAndWait().ifPresent(response -> {
-                    if (response == ButtonType.OK) {
-                        connectionsList.remove(selected);
-                        if (connectionHealth != null) {
-                            connectionHealth.forget(selected); // stop probing a deleted connection
-                        }
-                        updateTreeView();
-                        saveConnections();
-
-                        if (!connectionsList.isEmpty()) {
-                            TreeItem<Connection> newGroupItem = null;
-                            for (TreeItem<Connection> groupItem : connectionsTreeView.getRoot().getChildren()) {
-                                if (StringUtils.equals(groupItem.getValue().getGroup(), originalGroup)) {
-                                    newGroupItem = groupItem;
-                                    break;
-                                }
-                            }
-
-                            if (newGroupItem != null && !newGroupItem.getChildren().isEmpty()) {
-                                treeSelectionModel.select(newGroupItem.getChildren().get(0));
-                            } else if (!connectionsTreeView.getRoot().getChildren().isEmpty()) {
-                                TreeItem<Connection> firstGroup = connectionsTreeView.getRoot().getChildren().get(0);
-                                if (!firstGroup.getChildren().isEmpty()) {
-                                    treeSelectionModel.select(firstGroup.getChildren().get(0));
-                                } else {
-                                    treeSelectionModel.clearSelection();
-                                }
-                            } else {
-                                treeSelectionModel.clearSelection();
-                            }
-                        } else {
-                            treeSelectionModel.clearSelection();
-                        }
-                    }
-                });
-            }
-        }
-    }
-
-    private TreeItem<Connection> findTreeItem(Connection conn) {
-        for (TreeItem<Connection> groupItem : connectionsTreeView.getRoot().getChildren()) {
-            for (TreeItem<Connection> item : groupItem.getChildren()) {
-                if (item.getValue() == conn) return item;
-            }
-        }
-        return null;
-    }
-
     private void launch() {
-        if (isLaunching || addressTextField.getText().isEmpty()) return;
+        if (isLaunching || form.getAddressField().getText().isEmpty()) return;
 
         isLaunching = true;
         setUIEnabled(false);
         setProgressControlsVisible(true);
-        progressText.setText("Launching " + addressTextField.getText());
+        progressText.setText("Launching " + form.getAddressField().getText());
         progressBar.setProgress(0.0);
         progressIndicator.setProgress(-1.0);
         cancelButton.setDisable(false);
 
         // Snapshot the form state up front: the orchestrator runs on its own thread
         // and must not read live controls after launch has started.
-        String customJavaHome = customJavaRadio.isSelected() ? customJavaTextField.getText() : null;
-        JavaConfig javaConfig = new JavaConfig(heapSizeCombo.getValue().toString(), this.bundledJavaCombo.getValue().toString(), this.jvmOptionsTextField.getText(), customJavaHome);
-        Credential credential = new Credential(StringUtils.trim(usernameTextField.getText()), StringUtils.trim(passwordField.getText()));
+        String customJavaHome = form.getCustomJavaRadio().isSelected() ? form.getCustomJavaField().getText() : null;
+        JavaConfig javaConfig = new JavaConfig(form.getHeapSizeCombo().getValue().toString(),
+                form.getBundledJavaCombo().getValue().toString(), form.getJvmOptionsField().getText(), customJavaHome);
+        Credential credential = new Credential(StringUtils.trim(form.getUsernameField().getText()),
+                StringUtils.trim(form.getPasswordField().getText()));
 
         // Icon path and connection name for the selected connection (UI concern).
-        TreeItem<Connection> selectedItem = connectionsTreeView.getSelectionModel().getSelectedItem();
+        TreeItem<Connection> selectedItem = rail.getSelectedItem();
         String iconPath = null;
         String connectionName = null;
         if (selectedItem != null && selectedItem.getValue() != null && selectedItem.getValue().getAddress() != null) {
@@ -1534,17 +710,17 @@ public class MirtoLinkLauncher extends Application {
         }
 
         LaunchOrchestrator.Request request = new LaunchOrchestrator.Request(
-                addressTextField.getText(),
-                sshTunnelTextField.getText().trim(),
-                !useSshTunnelCheckBox.isSelected(),
+                form.getAddressField().getText(),
+                form.getSshTunnelField().getText().trim(),
+                !form.getUseSshTunnelCheckBox().isSelected(),
                 cacheFolder,
-                clearCacheCheckBox.isSelected(),
+                form.getClearCacheCheckBox().isSelected(),
                 javaConfig,
                 credential,
-                showConsoleCheckBox.isSelected(),
+                form.getShowConsoleCheckBox().isSelected(),
                 iconPath,
                 connectionName,
-                trustSelfSignedCheckBox.isSelected());
+                form.getTrustSelfSignedCheckBox().isSelected());
 
         launchOrchestrator.start(request, new LaunchOrchestrator.Listener() {
             @Override
@@ -1569,9 +745,9 @@ public class MirtoLinkLauncher extends Application {
                                 break;
                             }
                         }
-                        saveConnections(); // persist the timestamp
+                        actions.saveConnections(); // persist the timestamp
                     }
-                    if (closeWindowCheckBox.isSelected()) {
+                    if (form.getCloseWindowCheckBox().isSelected()) {
                         primaryStage.close();
                     } else {
                         resetUI();
@@ -1613,7 +789,7 @@ public class MirtoLinkLauncher extends Application {
      * opens the tunnel to verify it works, and closes it again.
      */
     private void testSshTunnel() {
-        String cmd = sshTunnelTextField.getText().trim();
+        String cmd = form.getSshTunnelField().getText().trim();
         if (cmd.isEmpty()) {
             Alert info = new Alert(Alert.AlertType.INFORMATION);
             info.setTitle("SSH Tunnel");
@@ -1640,7 +816,7 @@ public class MirtoLinkLauncher extends Application {
             return;
         }
 
-        sshTunnelTestButton.setDisable(true);
+        form.getSshTunnelTestButton().setDisable(true);
         Thread t = new Thread(() -> {
             String message;
             Alert.AlertType type;
@@ -1672,7 +848,7 @@ public class MirtoLinkLauncher extends Application {
                 alert.setContentText(resultMessage);
                 alert.initOwner(primaryStage);
                 alert.showAndWait();
-                sshTunnelTestButton.setDisable(false);
+                form.getSshTunnelTestButton().setDisable(false);
                 // Reflect the outcome in the readiness strip (informational only —
                 // a failed test never blocks launch, it just stays unverified).
                 tunnelTestedOk = (resultType == Alert.AlertType.INFORMATION);
@@ -1683,271 +859,18 @@ public class MirtoLinkLauncher extends Application {
         t.start();
     }
 
-    private void importConnections() {
-        if (isLaunching) return;
-
-        FileChooser fileChooser = new FileChooser();
-        fileChooser.setTitle("Import Connections");
-        fileChooser.getExtensionFilters().add(
-                new FileChooser.ExtensionFilter("JSON Files", "*.json")
-        );
-        File file = fileChooser.showOpenDialog(primaryStage);
-
-        if (file != null) {
-            try {
-                // Explicit UTF-8: the platform default charset must not affect import.
-                String content = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-                ObjectMapper objectMapper = new ObjectMapper();
-                List<Connection> importedConnections = objectMapper.readValue(content,
-                        new TypeReference<List<Connection>>() {});
-
-                // Handle duplicate names
-                for (Connection conn : importedConnections) {
-                    String baseName = conn.getName();
-                    String newName = baseName;
-                    int counter = 1;
-                    while (nameExists(newName)) {
-                        newName = baseName + " (Imported " + counter++ + ")";
-                    }
-                    conn.setName(newName);
-                    // Import icons with conflict resolution: if the icon file already
-                    // exists in the local icons folder, append a counter to avoid
-                    // clobbering an existing icon that a different connection may reference.
-                    String importedIcon = IconNames.safe(conn.getIcon());
-                    if (importedIcon == null) {
-                        // Missing or hostile icon name (e.g. "../../jre/bin/java"): drop it
-                        // instead of reading or writing outside the icons folder.
-                        conn.setIcon("");
-                    } else {
-                        File iconFolder = new File(dataFolder, "icons");
-                        File sourceIcon = IconNames.resolve(new File(file.getParentFile(), "icons"), importedIcon);
-                        if (sourceIcon != null && sourceIcon.isFile()) {
-                            iconFolder.mkdirs();
-                            File targetIcon = IconNames.resolve(iconFolder, importedIcon);
-                            if (targetIcon != null && targetIcon.exists()) {
-                                // Conflict: pick a unique name by appending a counter.
-                                int dot = importedIcon.lastIndexOf('.');
-                                String namePart = dot > 0 ? importedIcon.substring(0, dot) : importedIcon;
-                                String extPart = dot > 0 ? importedIcon.substring(dot) : "";
-                                int iconCounter = 1;
-                                File conflictTarget;
-                                do {
-                                    String candidateName = namePart + "_imported" + iconCounter + extPart;
-                                    conflictTarget = IconNames.resolve(iconFolder, candidateName);
-                                    iconCounter++;
-                                } while (conflictTarget != null && conflictTarget.exists());
-                                targetIcon = conflictTarget;
-                            }
-                            if (targetIcon != null) {
-                                Files.copy(sourceIcon.toPath(), targetIcon.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                                conn.setIcon(targetIcon.getName());
-                            }
-                        } else {
-                            conn.setIcon("");
-                        }
-                    }
-                    conn.setId(UUID.randomUUID().toString()); // Generate new unique ID
-                    connectionsList.add(conn);
-                }
-
-                updateTreeView();
-                saveConnections();
-            } catch (IOException e) {
-                showAlert("Failed to import connections: " + e.getMessage());
-            }
-        }
-    }
-
-    private void exportConnections() {
-        if (isLaunching || connectionsList.isEmpty()) return;
-
-        // Derive the scoping options from the current tree selection: a selected
-        // connection node offers itself and its group, a selected group node
-        // offers that group.
-        Connection selectedConnection = null;
-        String selectedGroup = null;
-        TreeItem<Connection> selectedItem = connectionsTreeView.getSelectionModel().getSelectedItem();
-        if (selectedItem != null && selectedItem.getValue() != null) {
-            Connection value = selectedItem.getValue();
-            if (value.getAddress() != null) { // connection node
-                selectedConnection = value;
-                if (StringUtils.isNotBlank(value.getGroup())) {
-                    selectedGroup = value.getGroup();
-                }
-            } else if (StringUtils.isNotBlank(value.getGroup())) { // group node
-                selectedGroup = value.getGroup();
-            }
-        }
-
-        ExportOptionsDialog exportDialog = new ExportOptionsDialog(primaryStage, LAUNCHER_ICON,
-                selectedConnection != null ? selectedConnection.getName() : null, selectedGroup);
-        if (!exportDialog.showAndWait()) return;
-
-        List<Connection> toExport;
-        String baseName;
-        switch (exportDialog.getScope()) {
-            case SELECTED_CONNECTION:
-                if (selectedConnection == null) { // defensive: option was disabled
-                    toExport = connectionsList;
-                    baseName = "all_connections";
-                } else {
-                    toExport = new ArrayList<>();
-                    toExport.add(selectedConnection);
-                    baseName = sanitizeFileName(selectedConnection.getName());
-                }
-                break;
-            case SELECTED_GROUP:
-                final String group = selectedGroup != null ? selectedGroup : "";
-                toExport = new ArrayList<>();
-                for (Connection conn : connectionsList) {
-                    if (group.equals(conn.getGroup())) {
-                        toExport.add(conn);
-                    }
-                }
-                baseName = sanitizeFileName(group) + "_connections";
-                break;
-            case ALL:
-            default:
-                toExport = connectionsList;
-                baseName = "all_connections";
-        }
-
-        FileChooser fileChooser = new FileChooser();
-        fileChooser.setTitle("Export Connections");
-        fileChooser.getExtensionFilters().add(
-                new FileChooser.ExtensionFilter("JSON Files", "*.json")
-        );
-        fileChooser.setInitialFileName(baseName + ".json");
-        File file = fileChooser.showSaveDialog(primaryStage);
-
-        if (file != null) {
-            writeConnectionsToFile(file, toExport, exportDialog.isExportWithCredential());
-        }
-    }
-
-    /** Makes a connection/group name safe for use as a file name. */
-    private static String sanitizeFileName(String name) {
-        String s = StringUtils.isBlank(name) ? "connection" : name.trim();
-        return s.replaceAll("[^A-Za-z0-9._-]", "_");
-    }
-
-    private void writeConnectionsToFile(File file, List<Connection> connections, boolean withCredential) {
-        try {
-            ObjectMapper objectMapper = new ObjectMapper();
-            if (!withCredential) {
-                List<Connection> sanitized = new ArrayList<>();
-                for (Connection conn : connections) {
-                    Connection copy = new Connection(
-                            conn.getId(), conn.getName(), conn.getAddress(),
-                            conn.getJavaHome(), conn.getJavaHomeBundledValue(), conn.getJavaFxHome(),
-                            conn.getHeapSize(), conn.getIcon(), conn.isShowJavaConsole(),
-                            conn.isSslProtocolsCustom(), conn.getSslProtocols(),
-                            conn.isSslCipherSuitesCustom(), conn.getSslCipherSuites(),
-                            conn.isUseLegacyDHSettings(), "", "",
-                            conn.getGroup(), conn.getJvmOptions(), conn.isCloseWindow(),
-                            conn.isClearCacheJars(), conn.getCustomJavaHome(), conn.isUseCustomJavaHome(),
-                            conn.getNotes());
-                    sanitized.add(copy);
-                }
-                objectMapper.writeValue(file, sanitized);
-            } else {
-                objectMapper.writeValue(file, connections);
-            }
-        } catch (IOException e) {
-            showAlert("Failed to export connections: " + e.getMessage());
-        }
-    }
-
-    private void updateIconSelection(String iconFileName) {
-        TreeItem<Connection> selectedItem = connectionsTreeView.getSelectionModel().getSelectedItem();
-        if (selectedItem != null && selectedItem.getValue() != null && selectedItem.getValue().getAddress() != null) {
-            // Store the temporarily selected icon (don't update connection yet)
-            tempSelectedIcon = iconFileName != null ? iconFileName : "";
-
-            // Update icon button to show the new selection
-            updateIconButton(iconFileName);
-
-            // Enable save button since icon changed
-            updateSaveButtonState();
-        }
-    }
-
-    private void updateIconButton(String iconFileName) {
-        ImageView iconView;
-
-        if (iconFileName != null && !iconFileName.trim().isEmpty()) {
-            try {
-                // Check if it's BridgeLink.png, load from /images/ resource
-                if (iconFileName.equals("BridgeLink.png")) {
-                    iconView = new ImageView(BRIDGELINK_ICON);
-                } else {
-                    // Load from data/icons folder for other icons (name validated).
-                    File iconFile = IconNames.resolve(new File(dataFolder, "icons"), iconFileName);
-                    if (iconFile != null && iconFile.isFile()) {
-                        Image customIcon = new Image(iconFile.toURI().toString());
-                        iconView = new ImageView(customIcon);
-                    } else {
-                        iconView = new ImageView(BRIDGELINK_ICON);
-                    }
-                }
-            } catch (Exception e) {
-                iconView = new ImageView(BRIDGELINK_ICON);
-            }
-        } else {
-            iconView = new ImageView(BRIDGELINK_ICON);
-        }
-
-        iconView.setFitWidth(24);
-        iconView.setFitHeight(24);
-        iconView.setPreserveRatio(true);
-        iconButton.setGraphic(iconView);
-    }
-
     private void setUIEnabled(boolean enabled) {
-        TreeItem<Connection> selectedItem = connectionsTreeView.getSelectionModel().getSelectedItem();
-        boolean isConnectionSelected = selectedItem != null && selectedItem.getValue() != null &&
-                selectedItem.getValue().getAddress() != null;
-        boolean finalEnabled = enabled && isConnectionSelected;
+        Connection selected = rail.getSelectedConnection();
+        boolean finalEnabled = enabled && selected != null;
 
         // Disable input fields and specific buttons based on selection
-        groupTextField.setDisable(!finalEnabled);
-        addressTextField.setDisable(!finalEnabled);
-        usernameTextField.setDisable(!finalEnabled);
-        passwordField.setDisable(!finalEnabled);
-        heapSizeCombo.setDisable(!finalEnabled);
-        jvmOptionsTextField.setDisable(!finalEnabled);
-        notesTextArea.setDisable(!finalEnabled);
-        sshTunnelTextField.setDisable(!finalEnabled);
-        sshTunnelTestButton.setDisable(!finalEnabled);
-        useSshTunnelCheckBox.setDisable(!finalEnabled);
-        showConsoleCheckBox.setDisable(!finalEnabled);
-        clearCacheCheckBox.setDisable(!finalEnabled);
-        iconButton.setDisable(!finalEnabled);
-        saveButton.setDisable(!finalEnabled);
-        duplicateButton.setDisable(!finalEnabled);
-        deleteButton.setDisable(!finalEnabled);
-        launchButton.setDisable(!finalEnabled);
-
-        // Handle Java controls specially - disable radio buttons if no connection selected
-        bundledJavaRadio.setDisable(!finalEnabled);
-        customJavaRadio.setDisable(!finalEnabled);
-        
-        if (!finalEnabled) {
-            // If no connection selected or launching, disable both Java controls
-            bundledJavaCombo.setDisable(true);
-            customJavaTextField.setDisable(true);
-        } else {
-            // If connection is selected and not launching, let updateJavaControlStates() handle the enables/disables
-            updateJavaControlStates();
-        }
+        form.setEditingEnabled(finalEnabled);
 
         // Other UI elements only disabled during launch
         boolean launchEnabled = enabled;
-        closeWindowCheckBox.setDisable(!launchEnabled);
-        newButton.setDisable(!launchEnabled);
-        importButton.setDisable(!launchEnabled);
-        exportButton.setDisable(!launchEnabled || connectionsList.isEmpty());
-        connectionsTreeView.setDisable(!launchEnabled);
+        form.getCloseWindowCheckBox().setDisable(!launchEnabled);
+        rail.setControlsEnabled(launchEnabled);
+        launchButton.setDisable(!finalEnabled);
     }
 
     private void resetUI() {
@@ -1960,7 +883,7 @@ public class MirtoLinkLauncher extends Application {
 
         // need update Save button after reset UI
         // Apply after launcher
-        updateSaveButtonState();
+        actions.updateSaveButtonState();
     }
 
     private void setProgressControlsVisible(boolean visible) {
@@ -1970,18 +893,6 @@ public class MirtoLinkLauncher extends Application {
         }
         launchButton.setVisible(!visible);
         cancelButton.setVisible(visible);
-    }
-
-    private boolean nameExists(String name) {
-        return this.connectionsList.stream().anyMatch(conn -> StringUtils.equalsIgnoreCase(name, conn.getName()));
-    }
-
-    private String getJavaHome() {
-        if (customJavaRadio != null && customJavaRadio.isSelected()) {
-            return "CUSTOM";
-        } else {
-            return "BUNDLED";
-        }
     }
 
     private List<Connection> loadConnections() {
@@ -2010,244 +921,12 @@ public class MirtoLinkLauncher extends Application {
         }
     }
 
-    private void saveConnections() {
-        if (connectionStore == null) {
-            return; // startup not finished yet
-        }
-        try {
-            // Passwords are encrypted at rest here (AES-GCM): the on-disk file never
-            // contains the clear-text credentials the form holds in memory.
-            connectionStore.save(this.connectionsList);
-        } catch (IOException e) {
-            showAlert("Unable to save connections: " + e.getMessage());
-        }
-    }
-
-    private void addConnection(String name, String address, String javaHome, String javaHomeBundledValue,
-                               String javaFxHome, String heapSize, String icon, boolean showJavaConsole,
-                               String sslProtocols, boolean sslProtocolsCustom, String sslCipherSuites,
-                               boolean useLegacyDHSettings, String username, String password, String group, String jvmOptions, boolean closeWindow, String customJavaHome, boolean useCustomJavaHome, String notes) {
-        Connection conn = new Connection(UUID.randomUUID().toString(), name, address, javaHome,
-                javaHomeBundledValue, javaFxHome, heapSize, icon, showJavaConsole,
-                sslProtocolsCustom, sslProtocols, false, sslCipherSuites, useLegacyDHSettings,
-                username, password, group, jvmOptions, closeWindow, false, customJavaHome, useCustomJavaHome, notes);
-        this.connectionsList.add(conn);
-        updateTreeView(); // Update tree after adding
-        saveConnections();
-        this.treeSelectionModel.select(findTreeItem(conn));
-        this.saveButton.setDisable(true);
-    }
-
-    private void updateUIFromConnection(Connection conn) {
-        groupTextField.setText(StringUtils.defaultString(conn.getGroup()));
-        addressTextField.setText(StringUtils.defaultString(conn.getAddress()));
-        usernameTextField.setText(StringUtils.defaultString(conn.getUsername()));
-        passwordField.setText(StringUtils.defaultString(conn.getPassword()));
-        showConsoleCheckBox.setSelected(conn.isShowJavaConsole());
-
-        String javaHomeBundledValue = conn.getJavaHomeBundledValue();
-        for (BundledJava e : this.bundledJavaCombo.getItems()) {
-            if (StringUtils.equalsIgnoreCase(e.getVersion(), javaHomeBundledValue)) {
-                this.bundledJavaCombo.getSelectionModel().select(e);
-                break;
-            }
-        }
-
-        String heapSize = conn.getHeapSize();
-        for (HeapMemory e : this.heapSizeCombo.getItems()) {
-            if (StringUtils.equalsIgnoreCase(e.getValue(), heapSize)) {
-                this.heapSizeCombo.getSelectionModel().select(e);
-                break;
-            }
-        }
-        jvmOptionsTextField.setText(StringUtils.defaultString(conn.getJvmOptions()));
-        notesTextArea.setText(StringUtils.defaultString(conn.getNotes()));
-        sshTunnelTextField.setText(StringUtils.defaultString(conn.getSshTunnelCommand()));
-        useSshTunnelCheckBox.setSelected(!conn.isTunnelDisabled());
-        closeWindowCheckBox.setSelected(conn.isCloseWindow());
-        clearCacheCheckBox.setSelected(conn.isClearCacheJars());
-        trustSelfSignedCheckBox.setSelected(conn.isTrustSelfSignedCertificate());
-
-        // Handle custom Java home setting
-        String customJavaHome = conn.getCustomJavaHome();
-        customJavaTextField.setText(StringUtils.defaultString(customJavaHome));
-        
-        // Set radio button based on stored preference
-        if (conn.isUseCustomJavaHome()) {
-            customJavaRadio.setSelected(true);
-        } else {
-            bundledJavaRadio.setSelected(true);
-        }
-
-        // Ensure control states are properly set
-        updateJavaControlStates();
-
-        // Update icon UI - use tempSelectedIcon if set, otherwise use connection's icon
-        String iconToDisplay = (tempSelectedIcon != null) ? tempSelectedIcon : conn.getIcon();
-        updateIconButton(iconToDisplay);
-    }
-
-    private void updateConnectionFromUI(Connection conn) {
-        conn.setGroup(this.groupTextField.getText());
-        conn.setAddress(this.addressTextField.getText());
-        conn.setUsername(this.usernameTextField.getText());
-        conn.setPassword(this.passwordField.getText());
-        conn.setJavaHome(getJavaHome());
-        conn.setJavaHomeBundledValue(this.bundledJavaCombo.getValue().toString());
-        conn.setJavaFxHome("");
-        conn.setHeapSize(this.heapSizeCombo.getValue().toString());
-        conn.setJvmOptions(this.jvmOptionsTextField.getText());
-        conn.setNotes(this.notesTextArea.getText());
-        String tunnelCmd = this.sshTunnelTextField.getText().trim();
-        conn.setSshTunnelCommand(tunnelCmd.isEmpty() ? null : tunnelCmd);
-        conn.setTunnelDisabled(!useSshTunnelCheckBox.isSelected());
-
-        // Apply temporary icon if it exists, otherwise keep existing icon
-        if (tempSelectedIcon != null) {
-            conn.setIcon(tempSelectedIcon);
-            tempSelectedIcon = null; // Clear temporary icon after applying
-        } else if (conn.getIcon() == null) {
-            conn.setIcon("");
-        }
-
-        conn.setShowJavaConsole(showConsoleCheckBox.isSelected());
-        conn.setSslProtocolsCustom(false);
-        conn.setSslProtocols("");
-        conn.setSslCipherSuitesCustom(false);
-        conn.setSslCipherSuites("");
-        conn.setUseLegacyDHSettings(false);
-        conn.setTrustSelfSignedCertificate(trustSelfSignedCheckBox.isSelected());
-        conn.setCloseWindow(this.closeWindowCheckBox.isSelected());
-        conn.setClearCacheJars(this.clearCacheCheckBox.isSelected());
-
-        // Always save custom Java home value if it exists, regardless of radio selection
-        String customJavaPath = customJavaTextField.getText().trim();
-        if (!customJavaPath.isEmpty()) {
-            conn.setCustomJavaHome(customJavaPath);
-        } else {
-            conn.setCustomJavaHome(null);
-        }
-        
-        // Save the radio button selection state
-        conn.setUseCustomJavaHome(customJavaRadio.isSelected());
-    }
-
-    private void updateSaveButtonState() {
-        // Keep the Time Out strip and Launch availability in sync with every form change.
-        refreshActionStates();
-
-        if (isLaunching) {
-            this.saveButton.setDisable(true);
-            return;
-        }
-
-        TreeItem<Connection> selectedItem = connectionsTreeView.getSelectionModel().getSelectedItem();
-        if (selectedItem == null) {
-            this.saveButton.setDisable(true);
-            tempSelectedIcon = null; // Clear temp icon if no selection
-            return;
-        }
-
-        Connection selected = selectedItem.getValue();
-        if (selected == null) {
-            this.saveButton.setDisable(true);
-            tempSelectedIcon = null; // Clear temp icon if no connection
-            return;
-        }
-
-        String currentIcon = getCurrentSelectedIcon();
-        String originalIcon = selected.getIcon();
-        log("Original Icon: " + originalIcon + ", Current Icon: " + currentIcon);
-
-        // Compare the live form against the snapshot taken when the connection
-        // was loaded (or right after the last save). This keeps the list of
-        // compared fields in one single place.
-        boolean unchanged = !isFormDirty();
-        this.saveButton.setDisable(unchanged);
-        this.revertButton.setDisable(unchanged || isLaunching);
-    }
-
-    private String getCurrentSelectedIcon() {
-        // Return temporary icon if it exists, otherwise return the saved icon
-        if (tempSelectedIcon != null) {
-            return tempSelectedIcon;
-        }
-        TreeItem<Connection> selectedItem = connectionsTreeView.getSelectionModel().getSelectedItem();
-        if (selectedItem != null && selectedItem.getValue() != null && selectedItem.getValue().getAddress() != null) {
-            return selectedItem.getValue().getIcon();
-        }
-        return "";
-    }
-
-    /** Snapshot of every form value that {@link #updateSaveButtonState()} compares. */
-    private Map<String, Object> captureFormValues() {
-        Map<String, Object> values = new HashMap<>();
-        values.put("group", groupTextField.getText());
-        values.put("address", addressTextField.getText());
-        values.put("username", usernameTextField.getText());
-        values.put("password", passwordField.getText());
-        values.put("javaHome", getJavaHome());
-        values.put("javaHomeBundledValue", bundledJavaCombo.getValue() != null ? bundledJavaCombo.getValue().toString() : "");
-        values.put("customJavaHome", customJavaTextField.getText());
-        values.put("useCustomJavaHome", customJavaRadio.isSelected());
-        values.put("heapSize", heapSizeCombo.getValue() != null ? heapSizeCombo.getValue().toString() : "");
-        values.put("jvmOptions", jvmOptionsTextField.getText());
-        values.put("notes", notesTextArea.getText());
-        values.put("sshTunnelCommand", sshTunnelTextField.getText().trim());
-        values.put("useSshTunnel", useSshTunnelCheckBox.isSelected());
-        values.put("showJavaConsole", showConsoleCheckBox.isSelected());
-        values.put("trustSelfSignedCertificate", trustSelfSignedCheckBox.isSelected());
-        values.put("closeWindow", closeWindowCheckBox.isSelected());
-        values.put("clearCacheJars", clearCacheCheckBox.isSelected());
-        values.put("icon", getCurrentSelectedIcon());
-        return values;
-    }
-
-    /**
-     * Takes a snapshot of the current form so later edits can be detected and
-     * discarded with Revert. Must be called right after the form has been
-     * populated from a connection (or reset to defaults).
-     */
-    private void takeFormSnapshot() {
-        loadedSnapshot = captureFormValues();
-    }
-
-    /** @return true when the form differs from the last snapshot taken. */
-    private boolean isFormDirty() {
-        Map<String, Object> snapshot = loadedSnapshot;
-        if (snapshot == null) {
-            return false;
-        }
-        return !captureFormValues().equals(snapshot);
-    }
-
-    /**
-     * Discards unsaved changes: re-populates the form from the connection's
-     * stored values (i.e. what was last persisted) and refreshes the tree.
-     */
-    private void revertChanges() {
-        if (isLaunching) {
-            return;
-        }
-        TreeItem<Connection> selectedItem = connectionsTreeView.getSelectionModel().getSelectedItem();
-        Connection selected = selectedItem != null ? selectedItem.getValue() : null;
-        if (selected == null || selected.getAddress() == null) {
-            return;
-        }
-        tempSelectedIcon = null; // drop any pending icon selection
-        updateUIFromConnection(selected);
-        takeFormSnapshot();
-        saveButton.setDisable(true);
-        revertButton.setDisable(true);
-        connectionsTreeView.refresh(); // cell tooltips are derived from the notes field
-    }
-
     /**
      * Warns about unsaved edits before closing the launcher; consumes the close
      * request when the user chooses to stay.
      */
     private void handleWindowCloseRequest(javafx.stage.WindowEvent event) {
-        if (!isLaunching && isFormDirty()) {
+        if (!isLaunching && actions.isDirty()) {
             Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
             alert.setTitle("Unsaved Changes");
             alert.setHeaderText("There are unsaved changes for the selected connection.");
@@ -2267,7 +946,7 @@ public class MirtoLinkLauncher extends Application {
         }
     }
 
-    public void showAlert(String err){
+    public void showAlert(String err) {
         Alert alert = new Alert(Alert.AlertType.ERROR);
         alert.setTitle("Error");
         // Multi-line, file-path-heavy messages belong in the content area: as a
@@ -2367,10 +1046,12 @@ public class MirtoLinkLauncher extends Application {
             log("Error setting up resource icons: " + e.getMessage());
         }
     }
+
     /** Thin alias over SLF4J so existing call sites keep working unchanged. */
     private void log(String message) {
         LOG.debug(message);
     }
+
     public static void main(String[] args) {
         // SSL verification is per-connection via ConnectionHealth and DownloadJNLP.
         // The old global trust-all bypass was removed: it disabled verification for
