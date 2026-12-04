@@ -138,6 +138,8 @@ public class MirtoLinkLauncher extends Application {
     private TextField sshTunnelTextField;
     private Button sshTunnelTestButton;
     private CheckBox useSshTunnelCheckBox;
+    private Label sshTunnelHelp;
+    private Boolean sshAvailableCache; // PATH scan is done once per session
     // Shared tunnel lifecycle (launch flow + "Test" button) and the launch sequence.
     private final TunnelManager tunnelManager = new TunnelManager();
     private final LaunchOrchestrator launchOrchestrator = new LaunchOrchestrator(tunnelManager);
@@ -164,6 +166,7 @@ public class MirtoLinkLauncher extends Application {
     private Button openReleaseButton;
     private Button dismissUpdateButton;
     private String lastReleaseUrl;
+    private String lastDownloadUrl; // asset matching this OS/arch, when the release has one
     // Snapshot of the selected connection's form values, used to detect unsaved
     // changes and to implement Discard/Revert.
     private Map<String, Object> loadedSnapshot;
@@ -655,8 +658,8 @@ public class MirtoLinkLauncher extends Application {
         customJavaRadio.setToggleGroup(javaTypeGroup);
         
         bundledJavaCombo = new ComboBox<>(FXCollections.observableArrayList(
-                new BundledJava("", "Java 17"),
-                new BundledJava("", "Java 8")
+                new BundledJava("Java 17"),
+                new BundledJava("Java 8")
         ));
         bundledJavaCombo.getSelectionModel().select(0);
         bundledJavaCombo.setOnAction(e -> updateSaveButtonState());
@@ -778,6 +781,17 @@ public class MirtoLinkLauncher extends Application {
         sshTunnelRow.getChildren().addAll(sshTunnelLabel, sshTunnelTextField, sshTunnelTestButton, useSshTunnelCheckBox);
         HBox.setHgrow(sshTunnelTextField, Priority.ALWAYS);
 
+        // Shown only when a tunnel is configured but no ssh client is in PATH:
+        // Windows ships OpenSSH as an optional feature, so this is common there.
+        sshTunnelHelp = new Label("OpenSSH client not found in PATH: the SSH tunnel needs it. "
+                + "Windows: Settings \u2192 Apps \u2192 Optional features \u2192 add \"OpenSSH Client\" "
+                + "(or run: winget install Microsoft.OpenSSH).");
+        sshTunnelHelp.getStyleClass().add("field-warning");
+        sshTunnelHelp.setWrapText(true);
+        sshTunnelHelp.setVisible(false);
+        sshTunnelHelp.setManaged(false);
+        VBox sshTunnelBlock = new VBox(4, sshTunnelRow, sshTunnelHelp);
+
         // Icon selection row
         HBox iconRow = new HBox(10);
         Label iconSelectionLabel = new Label("Icon:");
@@ -810,7 +824,7 @@ public class MirtoLinkLauncher extends Application {
 
         serverSection.getChildren().addAll(groupRow, addressRow, credentialsRow, notesRow);
         runtimeSection.getChildren().addAll(javaHomeRow, heapSizeRow, jvmOptionsRow);
-        accessSection.getChildren().addAll(sshTunnelRow, securityRow, consoleRow, iconRow);
+        accessSection.getChildren().addAll(sshTunnelBlock, securityRow, consoleRow, iconRow);
 
         // Empty state shown when no connection is selected.
         emptyState = new VBox(12);
@@ -878,8 +892,9 @@ public class MirtoLinkLauncher extends Application {
         updateStatusLabel.getStyleClass().add("update-notice-label");
         openReleaseButton = new Button("Download");
         openReleaseButton.setOnAction(e -> {
-            if (lastReleaseUrl != null) {
-                getHostServices().showDocument(lastReleaseUrl);
+            String target = lastDownloadUrl != null ? lastDownloadUrl : lastReleaseUrl;
+            if (target != null) {
+                getHostServices().showDocument(target);
             }
         });
         dismissUpdateButton = new Button("\u00D7");
@@ -952,15 +967,17 @@ public class MirtoLinkLauncher extends Application {
         updateChecker = new UpdateChecker();
         updateChecker.checkAsync(false, result -> {
             if (result.updateAvailable) {
-                showUpdateBanner(result.latestVersion, result.releaseUrl);
+                showUpdateBanner(result.latestVersion, result.releaseUrl, result.downloadUrl);
             }
         });
     }
 
     /** Shows the "new version available" notice strip in the action bar. */
-    private void showUpdateBanner(String latestVersion, String releaseUrl) {
+    private void showUpdateBanner(String latestVersion, String releaseUrl, String downloadUrl) {
         lastReleaseUrl = releaseUrl;
+        lastDownloadUrl = downloadUrl != null && !downloadUrl.isEmpty() ? downloadUrl : null;
         updateStatusLabel.setText("New version available: v" + latestVersion);
+        openReleaseButton.setText(lastDownloadUrl != null ? "Download" : "Release page");
         setUpdateNoticeVisible(true);
     }
 
@@ -1030,13 +1047,35 @@ public class MirtoLinkLauncher extends Application {
 
         // Tunnel is informational only: its presence or absence never blocks launch.
         String tunnelCmd = sshTunnelTextField.getText().trim();
+        boolean sshMissing = !tunnelCmd.isEmpty() && !sshAvailable();
+        setSshHelpVisible(sshMissing);
         if (tunnelCmd.isEmpty()) {
             setCheckState(tunnelCheckState, "none", CheckKind.INFO);
+        } else if (sshMissing) {
+            setCheckState(tunnelCheckState, "ssh not found", CheckKind.FLAGGED);
         } else if (tunnelTestedOk) {
             setCheckState(tunnelCheckState, "tested OK", CheckKind.CLEARED);
         } else {
             setCheckState(tunnelCheckState, "configured — not tested", CheckKind.INFO);
         }
+    }
+
+    /** True when the OpenSSH client is in PATH (probed once per session). */
+    private boolean sshAvailable() {
+        Boolean cached = sshAvailableCache;
+        if (cached == null) {
+            cached = SshSupport.isAvailable();
+            sshAvailableCache = cached;
+        }
+        return cached;
+    }
+
+    private void setSshHelpVisible(boolean visible) {
+        if (sshTunnelHelp == null) {
+            return;
+        }
+        sshTunnelHelp.setVisible(visible);
+        sshTunnelHelp.setManaged(visible);
     }
 
     /** Launch availability: a selected connection with a non-empty address. */
@@ -1073,52 +1112,23 @@ public class MirtoLinkLauncher extends Application {
 
     /* ================= Theme (light/dark) ================= */
 
-    private static final String THEME_PREF_KEY = "ui.theme.dark";
-
     public static boolean isDarkTheme() {
-        return java.util.prefs.Preferences.userNodeForPackage(MirtoLinkLauncher.class)
-                .getBoolean(THEME_PREF_KEY, false);
+        return ThemeManager.isDark();
     }
 
     public static void setDarkTheme(boolean dark) {
-        java.util.prefs.Preferences.userNodeForPackage(MirtoLinkLauncher.class)
-                .putBoolean(THEME_PREF_KEY, dark);
+        ThemeManager.setDark(dark);
     }
 
     /** Applies the Mirto stylesheet + current theme to any scene (dialogs included). */
     public static void applyThemeToScene(Scene scene) {
-        // Order matters: the theme class defines the -m-* tokens the stylesheet
-        // references, so it must be on the root BEFORE the stylesheet triggers the
-        // first CSS pass. Otherwise JavaFX logs "Could not resolve '-m-ink'" and a
-        // ClassCastException for every themed rule, then re-resolves on the next pulse.
-        javafx.scene.Node root = scene.getRoot();
-        applyThemeClass(root, isDarkTheme());
-        String css = MirtoLinkLauncher.class.getResource("/css/mirto.css").toExternalForm();
-        if (!scene.getStylesheets().contains(css)) {
-            scene.getStylesheets().add(css);
-        }
-    }
-
-    /**
-     * Sets the theme class without ever leaving the node with neither theme:
-     * removing the old class first produced a CSS pass with no tokens defined.
-     */
-    private static void applyThemeClass(javafx.scene.Node node, boolean dark) {
-        if (node == null) {
-            return;
-        }
-        String wanted = dark ? "theme-dark" : "theme-light";
-        String other = dark ? "theme-light" : "theme-dark";
-        if (!node.getStyleClass().contains(wanted)) {
-            node.getStyleClass().add(wanted);
-        }
-        node.getStyleClass().remove(other);
+        ThemeManager.applyToScene(scene);
     }
 
     /** Switches the main window theme live (persisted). */
     private void applyTheme(boolean dark) {
-        setDarkTheme(dark);
-        applyThemeClass(shellRoot, dark);
+        ThemeManager.setDark(dark);
+        ThemeManager.applyToRoot(shellRoot, dark);
     }
 
     private void initializeDirectories() {
@@ -1141,14 +1151,15 @@ public class MirtoLinkLauncher extends Application {
         // System install locations (/opt/... on Linux, Program Files on Windows)
         // are usually not writable by regular users: keep user data in the home
         // directory instead so settings survive and can always be saved.
-        if (!isWritableBase(appRoot)) {
-            baseDir = new File(System.getProperty("user.home"), ".mirto-launcher");
+        if (!AppDirs.isWritableBase(appRoot)) {
+            baseDir = AppDirs.dataHome();
             LOG.warn("Application folder is not writable ({}); storing data in {}", appDir, baseDir);
-            migrateDataFolder(new File(appRoot, "data"), new File(baseDir, "data"));
-            // Compatibility: pick up settings stored by pre-rename builds (~/.bridgelink-launcher).
-            File legacyBase = new File(System.getProperty("user.home"), ".bridgelink-launcher");
-            if (!legacyBase.getAbsoluteFile().equals(baseDir.getAbsoluteFile())) {
-                migrateDataFolder(new File(legacyBase, "data"), new File(baseDir, "data"));
+            AppDirs.migrateDataFolder(new File(appRoot, "data"), new File(baseDir, "data"));
+            // Compatibility: pick up settings written by older builds in the home folder.
+            for (File legacyBase : AppDirs.legacyDataHomes()) {
+                if (!legacyBase.getAbsoluteFile().equals(baseDir.getAbsoluteFile())) {
+                    AppDirs.migrateDataFolder(new File(legacyBase, "data"), new File(baseDir, "data"));
+                }
             }
         }
 
@@ -1158,51 +1169,6 @@ public class MirtoLinkLauncher extends Application {
 
         // Copy resource icons to data/icons folder
         copyResourceIconsToDataFolder();
-    }
-
-    /** True when a "data" folder can be created and written inside the given directory. */
-    private static boolean isWritableBase(File dir) {
-        try {
-            File data = new File(dir, "data");
-            if (!data.exists() && !data.mkdirs()) {
-                return false;
-            }
-            File probe = File.createTempFile("bridgelink-probe", ".tmp", data);
-            return probe.delete();
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    /** One-time copy of existing settings from a read-only install folder to the user home. */
-    private static void migrateDataFolder(File source, File target) {
-        if (!source.isDirectory() || new File(target, "connections.json").exists()) {
-            return; // nothing to migrate, or already migrated on a previous run
-        }
-        try {
-            copyDirectory(source, target);
-            LOG.info("Migrated existing settings from {} to {}", source, target);
-        } catch (Exception e) {
-            LOG.warn("Could not migrate settings from {}: {}", source, e.getMessage());
-        }
-    }
-
-    private static void copyDirectory(File src, File dst) throws IOException {
-        if (!dst.exists() && !dst.mkdirs()) {
-            throw new IOException("Cannot create directory: " + dst);
-        }
-        File[] children = src.listFiles();
-        if (children == null) {
-            return;
-        }
-        for (File child : children) {
-            File out = new File(dst, child.getName());
-            if (child.isDirectory()) {
-                copyDirectory(child, out);
-            } else {
-                Files.copy(child.toPath(), out.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-        }
     }
 
     private void checkWritePermissions(Stage stage) {
@@ -2406,11 +2372,11 @@ public class MirtoLinkLauncher extends Application {
         LOG.debug(message);
     }
     public static void main(String[] args) {
-        // SSL verification is now per-connection via ConnectionHealth and DownloadJNLP.
-        // The global bypass (SSLBypass.disableSSLVerification()) was removed: it disabled
-        // verification for ALL HTTPS connections regardless of the Trust self-signed
-        // checkbox. Each HTTPS operation now uses the JVM default (proper verification)
-        // or a per-connection trust-all factory when the user opts in.
+        // SSL verification is per-connection via ConnectionHealth and DownloadJNLP.
+        // The old global trust-all bypass was removed: it disabled verification for
+        // ALL HTTPS connections regardless of the Trust self-signed checkbox. Each
+        // HTTPS operation now uses the JVM default (proper verification) or a
+        // per-connection trust-all factory when the user opts in.
         // Keep a reference to the running application so the shutdown hook can
         // terminate any SSH tunnel process spawned by the launcher (Java 8 API only).
         RUNTIME_APP_HOLDER = new MirtoLinkLauncher[1];

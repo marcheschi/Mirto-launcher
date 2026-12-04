@@ -46,6 +46,17 @@ public final class TunnelManager {
         }
     }
 
+    /** Static accessors keep the shared field writable from outside instance methods. */
+    private static void setActiveProcess(Process p) {
+        ACTIVE_PROCESS = p;
+    }
+
+    private static void clearActiveProcess(Process p) {
+        if (ACTIVE_PROCESS == p) {
+            ACTIVE_PROCESS = null;
+        }
+    }
+
     /**
      * Starts the tunnel described by {@code tunnel} and blocks until the local
      * port accepts connections AND a probe through the tunnel succeeds (a broken
@@ -63,7 +74,7 @@ public final class TunnelManager {
         // The tunnel must die together with this JVM even if the app is started
         // through the JavaFX launcher without going through main(). The hook is
         // registered once and always destroys the current ACTIVE_PROCESS.
-        ACTIVE_PROCESS = p;
+        setActiveProcess(p);
         ensureShutdownHook();
         tunnelProcess = p;
 
@@ -126,9 +137,7 @@ public final class TunnelManager {
     public void stop() {
         Process p = tunnelProcess;
         tunnelProcess = null;
-        if (ACTIVE_PROCESS == p) {
-            ACTIVE_PROCESS = null;
-        }
+        clearActiveProcess(p);
         if (p != null && p.isAlive()) {
             p.destroy();
             // destroy() sends SIGTERM (or equivalent) but ssh -N may not die

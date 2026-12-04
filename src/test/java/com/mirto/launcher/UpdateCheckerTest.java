@@ -8,9 +8,13 @@ import org.junit.jupiter.api.Test;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -114,6 +118,70 @@ class UpdateCheckerTest {
         assertTrue(v.matches("\\d+\\.\\d+\\.\\d+.*"));
         // Single source of truth: FALLBACK_VERSION is kept in sync with pom.xml.
         assertEquals(MirtoLinkLauncher.FALLBACK_VERSION, v);
+    }
+
+    // -------------------------------------------------------- asset selection
+
+    @Test
+    void selectsTheInstallerForTheCurrentPlatform() {
+        List<UpdateChecker.Asset> assets = Arrays.asList(
+                new UpdateChecker.Asset("MirtoLauncher-1.9.6-windows-x64-setup.exe", "win"),
+                new UpdateChecker.Asset("mirto-launcher_1.9.6_amd64.deb", "deb"),
+                new UpdateChecker.Asset("Mirto-Launcher-1.9.6-x86_64.AppImage", "app"),
+                new UpdateChecker.Asset("Mirto-Launcher-1.9.6-macos_x86_64.dmg", "macx"),
+                new UpdateChecker.Asset("Mirto-Launcher-1.9.6-macos_arm64.dmg", "macarm"),
+                new UpdateChecker.Asset("mirto-launcher-1.9.6.jar", "jar"));
+
+        assertEquals("win", UpdateChecker.selectAsset("Windows 11", "amd64", assets).url);
+        assertEquals("macx", UpdateChecker.selectAsset("Mac OS X", "x86_64", assets).url);
+        assertEquals("macarm", UpdateChecker.selectAsset("Mac OS X", "aarch64", assets).url);
+        // AppImage is distro-agnostic, so it wins over the .deb when both exist.
+        assertEquals("app", UpdateChecker.selectAsset("Linux", "amd64", assets).url);
+        assertEquals("app", UpdateChecker.selectAsset("Linux", "x86_64", assets).url);
+
+        List<UpdateChecker.Asset> debOnly = Arrays.asList(
+                new UpdateChecker.Asset("mirto-launcher_1.9.6_amd64.deb", "deb"),
+                new UpdateChecker.Asset("mirto-launcher-1.9.6.jar", "jar"));
+        assertEquals("deb", UpdateChecker.selectAsset("Linux", "amd64", debOnly).url);
+    }
+
+    @Test
+    void armLinuxPrefersArmPackagesAndFallsBackToJar() {
+        List<UpdateChecker.Asset> withArm = Arrays.asList(
+                new UpdateChecker.Asset("mirto-launcher_1.9.6_amd64.deb", "deb"),
+                new UpdateChecker.Asset("mirto-launcher_1.9.6_arm64.deb", "armdeb"),
+                new UpdateChecker.Asset("Mirto-Launcher-1.9.6-x86_64.AppImage", "app"),
+                new UpdateChecker.Asset("mirto-launcher-1.9.6.jar", "jar"));
+        assertEquals("armdeb", UpdateChecker.selectAsset("Linux", "aarch64", withArm).url);
+
+        List<UpdateChecker.Asset> withoutArm = Arrays.asList(
+                new UpdateChecker.Asset("mirto-launcher_1.9.6_amd64.deb", "deb"),
+                new UpdateChecker.Asset("mirto-launcher-1.9.6.jar", "jar"));
+        // Never hand an x86_64 package to an ARM machine: use the portable jar.
+        assertEquals("jar", UpdateChecker.selectAsset("Linux", "aarch64", withoutArm).url);
+    }
+
+    @Test
+    void missingAssetsYieldNoDownload() {
+        assertNull(UpdateChecker.selectAsset("Linux", "amd64", Collections.emptyList()));
+        assertNull(UpdateChecker.selectAsset("Linux", "amd64", null));
+        List<UpdateChecker.Asset> onlyWindows = Collections.singletonList(
+                new UpdateChecker.Asset("MirtoLauncher-1.9.6-windows-x64-setup.exe", "win"));
+        assertNull(UpdateChecker.selectAsset("Linux", "amd64", onlyWindows));
+    }
+
+    @Test
+    void apiFlowReturnsTheMatchingAsset() {
+        String[] p = MirtoLinkLauncher.FALLBACK_VERSION.split("\\.");
+        String newer = p[0] + "." + p[1] + "." + (Integer.parseInt(p[p.length - 1]) + 1);
+        String asset = "mirto-launcher-" + newer + ".jar";
+        serve("/api", 200, "{\"tag_name\":\"v" + newer + "\",\"html_url\":\"https://github.com/x/y/releases/tag/v"
+                + newer + "\",\"assets\":[{\"name\":\"" + asset
+                + "\",\"browser_download_url\":\"https://dl/jar\"}]}");
+        UpdateChecker.Result r = new UpdateChecker(base + "/api").checkNow();
+        assertTrue(r.updateAvailable);
+        assertEquals("https://dl/jar", r.downloadUrl);
+        assertEquals(asset, r.assetName);
     }
 
     @Test
