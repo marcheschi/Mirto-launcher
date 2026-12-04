@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
+import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,7 +25,7 @@ public class ConnectionStore {
 
     public static final String CONNECTIONS_FILE_NAME = "connections.json";
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final DateTimeFormatter BACKUP_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
+    private static final DateTimeFormatter BACKUP_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
 
     private final File dataFolder;
     private final Path keyFile;
@@ -45,6 +46,21 @@ public class ConnectionStore {
      * Legacy plain-text passwords keep working unchanged.
      */
     public List<Connection> load() throws IOException {
+        return load(null);
+    }
+
+    /**
+     * Loads all connections, decrypting passwords best-effort.
+     *
+     * <p>A password that cannot be decrypted (profile copied from another machine
+     * or user) no longer aborts the whole load: that entry keeps an empty password
+     * and a human-readable warning is appended to {@code warnings} when the list is
+     * not null. Losing one password is a much better outcome than losing every
+     * saved connection.
+     *
+     * @param warnings optional collector for per-connection problems
+     */
+    public List<Connection> load(List<String> warnings) throws IOException {
         File file = connectionsFile();
         if (!file.exists()) {
             return new ArrayList<>();
@@ -54,9 +70,11 @@ public class ConnectionStore {
             try {
                 conn.setPassword(PasswordCrypto.decrypt(conn.getPassword(), keyFile));
             } catch (RuntimeException e) {
-                throw new IOException("Unable to decrypt the password of connection \"" + conn.getName()
-                        + "\". The credentials may have been created on a different machine."
-                        + " Re-enter the password for this connection.", e);
+                conn.setPassword("");
+                if (warnings != null) {
+                    warnings.add("\"" + conn.getName() + "\": the stored password could not be decrypted"
+                            + " (created on a different machine or user?). Re-enter it and save.");
+                }
             }
         }
         return connections;
@@ -86,7 +104,7 @@ public class ConnectionStore {
         // Keep one timestamped backup of the previously saved state (best effort).
         if (Files.exists(target)) {
             Path backup = target.resolveSibling(
-                    "connections-" + LocalDateTime.now().format(BACKUP_STAMP) + ".bak.json");
+                    "connections-" + LocalDateTime.ofInstant(Instant.now(), java.time.ZoneId.systemDefault()).format(BACKUP_STAMP) + ".bak.json");
             try {
                 Files.copy(target, backup, StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException ignored) {

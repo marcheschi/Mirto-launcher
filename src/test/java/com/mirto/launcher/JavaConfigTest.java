@@ -65,6 +65,13 @@ class JavaConfigTest {
                 && resolved.equals(javaHomeEnv + sep + "bin" + sep + javaw)) {
             return true;
         }
+        // Running JVM's own home: a legitimate fallback when no bundled JRE and
+        // no JAVA_HOME are present.
+        String javaHomeProp = System.getProperty("java.home");
+        if (javaHomeProp != null && !javaHomeProp.isEmpty()
+                && resolved.equals(javaHomeProp + sep + "bin" + sep + javaw)) {
+            return true;
+        }
         return resolved.equals(WINDOWS ? "java.exe" : "java");
     }
 

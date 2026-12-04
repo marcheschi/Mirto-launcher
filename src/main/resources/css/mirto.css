@@ -406,6 +406,12 @@
     -fx-text-fill: -m-ink-soft;
 }
 
+/* Inline warning under a form field (e.g. missing OpenSSH client). */
+.field-warning {
+    -fx-font-size: 11px;
+    -fx-text-fill: -m-bad;
+}
+
 /* ---------- Progress area ---------- */
 
 .progress-bar {

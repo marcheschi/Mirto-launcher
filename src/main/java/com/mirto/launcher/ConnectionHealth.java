@@ -142,6 +142,19 @@ public class ConnectionHealth {
         return e != null ? e.message : "";
     }
 
+    /**
+     * Stops tracking a connection and drops its cached status. Call this when a
+     * connection is deleted, otherwise it keeps being probed every round forever.
+     */
+    public void forget(Connection connection) {
+        if (connection == null) {
+            return;
+        }
+        String id = identityOf(connection);
+        monitored.removeIf(c -> identityOf(c).equals(id));
+        cache.remove(id);
+    }
+
     /** @return epoch millis of the last completed check round (0 = never). */
     public long getLastCheckTime() {
         return lastCheckTime;

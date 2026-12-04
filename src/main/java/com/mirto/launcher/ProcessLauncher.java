@@ -27,119 +27,25 @@ public class ProcessLauncher {
     }
     
     public void launch(JavaConfig javaConfig, Credential credential, CodeBase codeBase, boolean isShowConsole, String iconPath, String connectionName) throws Exception {
-        log("🚀 ProcessLauncher.launch() started");
-        log("📋 Parameters - iconPath: '" + iconPath + "', connectionName: '" + connectionName + "', isShowConsole: " + isShowConsole);
+        log("ProcessLauncher.launch() started");
+        log("Parameters - iconPath: '" + iconPath + "', connectionName: '" + connectionName + "', isShowConsole: " + isShowConsole);
         
-        log("🖥️ Operating System Detection:");
+        log("Operating System Detection:");
         log("   - IS_OS_MAC: " + SystemUtils.IS_OS_MAC);
         log("   - IS_OS_WINDOWS: " + SystemUtils.IS_OS_WINDOWS);
         log("   - IS_OS_LINUX: " + SystemUtils.IS_OS_LINUX);
         log("   - OS Name: " + System.getProperty("os.name"));
         log("   - OS Version: " + System.getProperty("os.version"));
         
-        List<String> command = new ArrayList<>();
-        command.add(javaConfig.getJavaHomeBuilder());
-        command.add(javaConfig.getMaxHeapSizeBuilder());
-        if(StringUtils.isNotBlank(javaConfig.getJvmOptions()))
-            command.addAll(javaConfig.getJvmOptionsList());
+        List<String> command = buildCommand(javaConfig, credential, codeBase, iconPath, connectionName);
 
-        log("🔧 Building platform-specific commands...");
-
-        if (SystemUtils.IS_OS_MAC){
-            log("🍎 Configuring macOS dock settings...");
-            // Use dynamic icon path if provided, otherwise fall back to default
-            String dockIcon = (iconPath != null && !iconPath.trim().isEmpty()) ? iconPath : "icon.png";
-            log("   - Dock icon path: '" + dockIcon + "'");
-            command.add("-Xdock:icon=" + dockIcon);
-            
-            // Set the dock tooltip/hover name - this is what shows when you hover over the dock icon
-            String dockName = (connectionName != null && !connectionName.trim().isEmpty()) 
-                ? connectionName + " - BridgeLink Administrator" 
-                : "BridgeLink Administrator";
-            log("   - Setting dock name to: '" + dockName + "'");
-            command.add("-Xdock:name=" + dockName);
-            
-            log("   - macOS dock configuration completed");
-            
-            if("Java 17".equals(javaConfig.getJavaHome())){
-                log("   - Adding Java 17 specific options for macOS");
-                command.add("--add-opens=java.desktop/com.apple.eawt=ALL-UNNAMED");
-            }
-        } else if (SystemUtils.IS_OS_WINDOWS) {
-            log("Configuring Windows taskbar settings...");
-            // Simple icon path configuration for Windows
-            if (iconPath != null && !iconPath.trim().isEmpty()) {
-                log("   - Using custom icon: '" + iconPath + "'");
-                // Convert the icon path to a Windows-friendly format
-                String windowsIconPath = iconPath.replace('/', '\\');
-                command.add("-Dbridgelink.icon.path=" + windowsIconPath);
-            } else {
-                log("   - No custom icon specified");
-                command.add("-Dbridgelink.icon.path=");
-            }
-            
-            log("   - Windows configuration completed");
-        }
-
-        if("Java 17".equals(javaConfig.getJavaHome())){
-            command.add("--add-modules=java.sql.rowset");
-            command.add("--add-exports=java.base/com.sun.crypto.provider=ALL-UNNAMED");
-            command.add("--add-exports=java.base/sun.security.action=ALL-UNNAMED");
-            command.add("--add-exports=java.base/sun.security.provider=ALL-UNNAMED");
-            command.add("--add-opens=java.base/java.lang=ALL-UNNAMED");
-            command.add("--add-opens=java.base/java.lang.reflect=ALL-UNNAMED");
-            command.add("--add-opens=java.base/java.math=ALL-UNNAMED");
-            command.add("--add-opens=java.base/java.net=ALL-UNNAMED");
-            command.add("--add-opens=java.base/java.security=ALL-UNNAMED");
-            command.add("--add-opens=java.base/java.security.cert=ALL-UNNAMED");
-            command.add("--add-opens=java.base/java.text=ALL-UNNAMED");
-            command.add("--add-opens=java.base/java.util=ALL-UNNAMED");
-            command.add("--add-opens=java.base/sun.security.pkcs=ALL-UNNAMED");
-            command.add("--add-opens=java.base/sun.security.rsa=ALL-UNNAMED");
-            command.add("--add-opens=java.base/sun.security.x509=ALL-UNNAMED");
-            command.add("--add-opens=java.desktop/java.awt=ALL-UNNAMED");
-            command.add("--add-opens=java.desktop/java.awt.color=ALL-UNNAMED");
-            command.add("--add-opens=java.desktop/java.awt.font=ALL-UNNAMED");
-            command.add("--add-opens=java.desktop/javax.swing=ALL-UNNAMED");
-            command.add("--add-opens=java.xml/com.sun.org.apache.xalan.internal.xsltc.trax=ALL-UNNAMED");
-        } else {
-            log("   - Java version is not Java 17, skipping module options");
-        }
-
-        log("📦 Adding application classpath and main class...");
-        log("📝 Classpath contains " + codeBase.getClasspath().size() + " JAR files:");
-        for (int i = 0; i < codeBase.getClasspath().size(); i++) {
-            String jarPath = codeBase.getClasspath().get(i);
-            File jarFile = new File(jarPath);
-            log("   [" + (i + 1) + "] " + jarPath + " (exists: " + jarFile.exists() + ", size: " + jarFile.length() + " bytes)");
-        }
-        command.add("-cp");
-        String fullClasspath = String.join(File.pathSeparator, codeBase.getClasspath());
-        log("📝 Full classpath: " + fullClasspath);
-        command.add(fullClasspath);
-        
-        // Use the standard main class for all platforms
-        command.add(codeBase.getMainClass());
-        
-        for(String arg : codeBase.getArguments()) {
-            command.add(arg);
-        }
-
-        if(StringUtils.isNotBlank(credential.getUsername())){
-            command.add(credential.getUsername());
-        }
-
-        if(StringUtils.isNotBlank(credential.getPassword())){
-            command.add(credential.getPassword());
-        }
-
-        log("🔍 FINAL COMMAND ANALYSIS:");
-        log("📏 Total command parts: " + command.size());
+        log("FINAL COMMAND ANALYSIS:");
+        log("Total command parts: " + command.size());
         List<String> maskedCommand = maskCredentials(command, credential);
         for (int i = 0; i < maskedCommand.size(); i++) {
             String part = maskedCommand.get(i);
             if (part.startsWith("-Xdock:") || part.startsWith("-Dapp.") || part.startsWith("-Dapple.awt.") || part.startsWith("-Dcom.apple.")) {
-                log("   [" + i + "] 🎯 " + part + " ← IMPORTANT FOR DOCK/TASKBAR");
+                log("   [" + i + "] " + part + " ← IMPORTANT FOR DOCK/TASKBAR");
             } else {
                 log("   [" + i + "] " + part);
             }
@@ -148,14 +54,14 @@ public class ProcessLauncher {
         ProcessBuilder targetPb = new ProcessBuilder(command);
         targetPb.redirectErrorStream(true);
 
-        log("🚀 Starting process...");
+        log("Starting process...");
         // Debug: print the command being executed, with credentials masked — they must
         // never reach stdout (shell history, consoles, redirected logs) in clear text.
         LOG.info("Executing command: {}", String.join(" ", maskCredentials(command, credential)));
 
         Process targetProcess;
         if(isShowConsole) {
-            log("🖥️ Starting with console enabled...");
+            log("Starting with console enabled...");
             
             // Build console command with same platform-specific icon settings as main process
             List<String> consoleCommand = new ArrayList<>();
@@ -201,20 +107,20 @@ public class ProcessLauncher {
 
             // Verify consoleProcess launched
             if (!consoleProcess.isAlive()) {
-                log("❌ Console process failed to start");
+                log("Console process failed to start");
                 throw new IOException("Console process failed to start");
             } else {
-                log("✅ Console process started successfully");
+                log("Console process started successfully");
             }
 
             // Start Target Process
             targetProcess = targetPb.start();
             // Verify targetProcess launched
             if (!targetProcess.isAlive()) {
-                log("❌ Target process failed to start");
+                log("Target process failed to start");
                 throw new IOException("Target process failed to start");
             } else {
-                log("✅ Target process started successfully with PID: " + getProcessId(targetProcess));
+                log("Target process started successfully with PID: " + getProcessId(targetProcess));
             }
 
             // Pipe Target Process output to Console Process input in real-time
@@ -229,25 +135,25 @@ public class ProcessLauncher {
                     }
                     consoleInput.flush(); // Final flush
                 } catch (IOException e) {
-                    log("❌ Error in pipe thread: " + e.getMessage());
+                    log("Error in pipe thread: " + e.getMessage());
                 }
             });
             pipeThread.start();
         } else {
-            log("🖥️ Starting without console...");
+            log("Starting without console...");
             targetProcess = targetPb.start();
 
             // Verify targetProcess launched
             if (!targetProcess.isAlive()) {
-                log("❌ Target process failed to start");
+                log("Target process failed to start");
                 throw new IOException("Target process failed to start");
             } else {
-                log("✅ Target process started successfully with PID: " + getProcessId(targetProcess));
+                log("Target process started successfully with PID: " + getProcessId(targetProcess));
             }
         }
         
-        log("🎉 ProcessLauncher.launch() completed successfully!");
-        log("⏰ Check the dock/taskbar now to see if the tooltip shows 'BridgeLink Administrator'");
+        log("ProcessLauncher.launch() completed successfully!");
+        log("Check the dock/taskbar now to see if the tooltip shows 'BridgeLink Administrator'");
     }
     
     /**
@@ -294,12 +200,12 @@ public class ProcessLauncher {
     }
     
     /** Thin alias over SLF4J so existing call sites keep working unchanged. */
-    private void log(String message) {
+    private static void log(String message) {
         LOG.debug(message);
     }
 
     /** Returns a copy of the command with username/password replaced by "***". */
-    private static List<String> maskCredentials(List<String> command, Credential credential) {
+    static List<String> maskCredentials(List<String> command, Credential credential) {
         if (credential == null) {
             return command;
         }
@@ -319,4 +225,137 @@ public class ProcessLauncher {
         }
         return masked;
     }
+    /**
+     * Builds the java command line used to start BridgeLink. Kept separate from
+     * {@link #launch} so the platform-specific flags can be asserted without
+     * starting a process.
+     *
+     * @param platform target platform, injected so the macOS/Windows branches are
+     *                 testable from any host
+     * @return the full command line, never null
+     */
+    static List<String> buildCommand(JavaConfig javaConfig, Credential credential, CodeBase codeBase,
+                                     String iconPath, String connectionName, Platform platform) {
+        List<String> command = new ArrayList<>();
+        command.add(javaConfig.getJavaHomeBuilder());
+        command.add(javaConfig.getMaxHeapSizeBuilder());
+        if(StringUtils.isNotBlank(javaConfig.getJvmOptions()))
+            command.addAll(javaConfig.getJvmOptionsList());
+
+        log("Building platform-specific commands...");
+
+        if (platform == Platform.MAC) {
+            log("Configuring macOS dock settings...");
+            // Use dynamic icon path if provided, otherwise fall back to default
+            String dockIcon = (iconPath != null && !iconPath.trim().isEmpty()) ? iconPath : "icon.png";
+            log("   - Dock icon path: '" + dockIcon + "'");
+            command.add("-Xdock:icon=" + dockIcon);
+            
+            // Set the dock tooltip/hover name - this is what shows when you hover over the dock icon
+            String dockName = (connectionName != null && !connectionName.trim().isEmpty()) 
+                ? connectionName + " - BridgeLink Administrator" 
+                : "BridgeLink Administrator";
+            log("   - Setting dock name to: '" + dockName + "'");
+            command.add("-Xdock:name=" + dockName);
+            
+            log("   - macOS dock configuration completed");
+            
+            if("Java 17".equals(javaConfig.getJavaHome())){
+                log("   - Adding Java 17 specific options for macOS");
+                command.add("--add-opens=java.desktop/com.apple.eawt=ALL-UNNAMED");
+            }
+        } else if (platform == Platform.WINDOWS) {
+            log("Configuring Windows taskbar settings...");
+            // Simple icon path configuration for Windows
+            if (iconPath != null && !iconPath.trim().isEmpty()) {
+                log("   - Using custom icon: '" + iconPath + "'");
+                // Convert the icon path to a Windows-friendly format
+                String windowsIconPath = iconPath.replace('/', '\\');
+                command.add("-Dbridgelink.icon.path=" + windowsIconPath);
+            } else {
+                log("   - No custom icon specified");
+                command.add("-Dbridgelink.icon.path=");
+            }
+            
+            log("   - Windows configuration completed");
+        }
+
+        if("Java 17".equals(javaConfig.getJavaHome())){
+            command.add("--add-modules=java.sql.rowset");
+            command.add("--add-exports=java.base/com.sun.crypto.provider=ALL-UNNAMED");
+            command.add("--add-exports=java.base/sun.security.action=ALL-UNNAMED");
+            command.add("--add-exports=java.base/sun.security.provider=ALL-UNNAMED");
+            command.add("--add-opens=java.base/java.lang=ALL-UNNAMED");
+            command.add("--add-opens=java.base/java.lang.reflect=ALL-UNNAMED");
+            command.add("--add-opens=java.base/java.math=ALL-UNNAMED");
+            command.add("--add-opens=java.base/java.net=ALL-UNNAMED");
+            command.add("--add-opens=java.base/java.security=ALL-UNNAMED");
+            command.add("--add-opens=java.base/java.security.cert=ALL-UNNAMED");
+            command.add("--add-opens=java.base/java.text=ALL-UNNAMED");
+            command.add("--add-opens=java.base/java.util=ALL-UNNAMED");
+            command.add("--add-opens=java.base/sun.security.pkcs=ALL-UNNAMED");
+            command.add("--add-opens=java.base/sun.security.rsa=ALL-UNNAMED");
+            command.add("--add-opens=java.base/sun.security.x509=ALL-UNNAMED");
+            command.add("--add-opens=java.desktop/java.awt=ALL-UNNAMED");
+            command.add("--add-opens=java.desktop/java.awt.color=ALL-UNNAMED");
+            command.add("--add-opens=java.desktop/java.awt.font=ALL-UNNAMED");
+            command.add("--add-opens=java.desktop/javax.swing=ALL-UNNAMED");
+            command.add("--add-opens=java.xml/com.sun.org.apache.xalan.internal.xsltc.trax=ALL-UNNAMED");
+        } else {
+            log("   - Java version is not Java 17, skipping module options");
+        }
+
+        log("Adding application classpath and main class...");
+        log("Classpath contains " + codeBase.getClasspath().size() + " JAR files:");
+        for (int i = 0; i < codeBase.getClasspath().size(); i++) {
+            String jarPath = codeBase.getClasspath().get(i);
+            File jarFile = new File(jarPath);
+            log("   [" + (i + 1) + "] " + jarPath + " (exists: " + jarFile.exists() + ", size: " + jarFile.length() + " bytes)");
+        }
+        command.add("-cp");
+        String fullClasspath = String.join(File.pathSeparator, codeBase.getClasspath());
+        log("Full classpath: " + fullClasspath);
+        command.add(fullClasspath);
+        
+        // Use the standard main class for all platforms
+        command.add(codeBase.getMainClass());
+        
+        for(String arg : codeBase.getArguments()) {
+            command.add(arg);
+        }
+
+        if(StringUtils.isNotBlank(credential.getUsername())){
+            command.add(credential.getUsername());
+        }
+
+        if(StringUtils.isNotBlank(credential.getPassword())){
+            command.add(credential.getPassword());
+        }
+        return command;
+    }
+
+    /** Builds the command line for the platform this JVM is running on. */
+    static List<String> buildCommand(JavaConfig javaConfig, Credential credential, CodeBase codeBase,
+                                     String iconPath, String connectionName) {
+        return buildCommand(javaConfig, credential, codeBase, iconPath, connectionName, Platform.current());
+    }
+
+    /** Target platform for the launch flags. */
+    enum Platform {
+        MAC, WINDOWS, LINUX, OTHER;
+
+        static Platform current() {
+            if (SystemUtils.IS_OS_MAC) {
+                return MAC;
+            }
+            if (SystemUtils.IS_OS_WINDOWS) {
+                return WINDOWS;
+            }
+            if (SystemUtils.IS_OS_LINUX) {
+                return LINUX;
+            }
+            return OTHER;
+        }
+    }
+
 }

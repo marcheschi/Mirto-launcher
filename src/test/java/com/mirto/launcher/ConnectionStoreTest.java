@@ -159,4 +159,26 @@ class ConnectionStoreTest {
     void loadOnMissingFileReturnsEmptyList() throws IOException {
         assertTrue(store().load().isEmpty());
     }
+
+    @Test
+    void undecryptablePasswordIsClearedWithoutLosingTheConnection() throws IOException {
+        ConnectionStore store = store();
+        store.save(Arrays.asList(sample("Prod", "secret")));
+
+        // Simulate a profile produced on another machine: valid JSON, but the
+        // password carries an ENC1 payload this installation cannot decrypt.
+        Path file = store.connectionsFile().toPath();
+        String json = new String(Files.readAllBytes(file), java.nio.charset.StandardCharsets.UTF_8);
+        json = json.replaceFirst("\"password\"\\s*:\\s*\"[^\"]*\"",
+                "\"password\":\"" + PasswordCrypto.PREFIX + "v1:bm90LXJlYWwta2V5\"");
+        Files.write(file, json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        List<String> warnings = new java.util.ArrayList<>();
+        List<Connection> loaded = store.load(warnings);
+
+        assertEquals(1, loaded.size());
+        assertEquals("Prod", loaded.get(0).getName());
+        assertEquals("", loaded.get(0).getPassword());
+        assertFalse(warnings.isEmpty());
+    }
 }

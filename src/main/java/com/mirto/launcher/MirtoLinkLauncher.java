@@ -71,8 +71,14 @@ import java.util.Map;
 import java.util.HashMap;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.TreeMap;
+import java.util.Comparator;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.Optional;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
+import javafx.scene.input.KeyCombination;
 
 public class MirtoLinkLauncher extends Application {
     private static final boolean DEVELOP = false;
@@ -80,7 +86,7 @@ public class MirtoLinkLauncher extends Application {
     // jar the manifest value wins (see resolveVersion()).
     // Package-private so UpdateChecker can use it as the single source of truth
     // for the running version when the jar manifest carries no Implementation-Version.
-    static final String FALLBACK_VERSION = "1.9.5";
+    static final String FALLBACK_VERSION = "1.9.6";
     private static final String VERSION = DEVELOP ? "Development " + FALLBACK_VERSION : resolveVersion();
 
     /**
@@ -132,6 +138,8 @@ public class MirtoLinkLauncher extends Application {
     private TextField sshTunnelTextField;
     private Button sshTunnelTestButton;
     private CheckBox useSshTunnelCheckBox;
+    private Label sshTunnelHelp;
+    private Boolean sshAvailableCache; // PATH scan is done once per session
     // Shared tunnel lifecycle (launch flow + "Test" button) and the launch sequence.
     private final TunnelManager tunnelManager = new TunnelManager();
     private final LaunchOrchestrator launchOrchestrator = new LaunchOrchestrator(tunnelManager);
@@ -158,6 +166,7 @@ public class MirtoLinkLauncher extends Application {
     private Button openReleaseButton;
     private Button dismissUpdateButton;
     private String lastReleaseUrl;
+    private String lastDownloadUrl; // asset matching this OS/arch, when the release has one
     // Snapshot of the selected connection's form values, used to detect unsaved
     // changes and to implement Discard/Revert.
     private Map<String, Object> loadedSnapshot;
@@ -259,6 +268,21 @@ public class MirtoLinkLauncher extends Application {
 
         railHeader.getChildren().addAll(railLogo, titleBox, themeToggleButton);
 
+        // Sort dropdown: controls the order of groups and connections in the tree.
+        Label sortLabel = new Label("Sort:");
+        sortLabel.getStyleClass().add("rail-section-label");
+        sortLabel.setPadding(new Insets(4, 16, 0, 16));
+        ComboBox<String> sortCombo = new ComboBox<>(FXCollections.observableArrayList(
+                "Name", "Group", "Last launched", "Added date"
+        ));
+        sortCombo.getSelectionModel().select(0);
+        sortCombo.setOnAction(e -> updateTreeViewWithSort(sortCombo.getSelectionModel().getSelectedItem()));
+        sortCombo.setPrefWidth(100);
+        sortCombo.setPromptText("Sort by");
+        HBox sortWrap = new HBox(sortLabel, sortCombo);
+        sortWrap.setPadding(new Insets(0, 16, 4, 16));
+        rail.getChildren().add(sortWrap);
+
         Label connectionsLabel = new Label("CONNECTIONS");
         connectionsLabel.getStyleClass().add("rail-section-label");
         connectionsLabel.setPadding(new Insets(4, 16, 0, 16));
@@ -351,9 +375,10 @@ public class MirtoLinkLauncher extends Application {
                                 // Fallback to default icon if resource fails
                             }
                         } else {
-                            // Load from data/icons folder for other icons
-                            File icon = new File(new File(dataFolder, "icons"), iconName);
-                            if (icon.exists()) {
+                            // Load from data/icons folder for other icons. The name comes
+                            // from the profile file, so it is validated before use.
+                            File icon = IconNames.resolve(new File(dataFolder, "icons"), iconName);
+                            if (icon != null && icon.isFile()) {
                                 try {
                                     iconImage = new Image(icon.toURI().toString());
                                 } catch (Exception e) {
@@ -448,8 +473,13 @@ public class MirtoLinkLauncher extends Application {
                 if (!exists) {
                     conn.setName(newName);
                     saveConnections();
+                    updateTreeView();
+                } else {
+                    // Name clash: the stored name stays untouched; rebuild the tree so
+                    // the cell shows the real value again, then tell the user why.
+                    updateTreeView();
+                    showAlert("A connection with that name already exists.");
                 }
-                updateTreeView();
             }
         });
 
@@ -628,8 +658,8 @@ public class MirtoLinkLauncher extends Application {
         customJavaRadio.setToggleGroup(javaTypeGroup);
         
         bundledJavaCombo = new ComboBox<>(FXCollections.observableArrayList(
-                new BundledJava("", "Java 17"),
-                new BundledJava("", "Java 8")
+                new BundledJava("Java 17"),
+                new BundledJava("Java 8")
         ));
         bundledJavaCombo.getSelectionModel().select(0);
         bundledJavaCombo.setOnAction(e -> updateSaveButtonState());
@@ -751,6 +781,17 @@ public class MirtoLinkLauncher extends Application {
         sshTunnelRow.getChildren().addAll(sshTunnelLabel, sshTunnelTextField, sshTunnelTestButton, useSshTunnelCheckBox);
         HBox.setHgrow(sshTunnelTextField, Priority.ALWAYS);
 
+        // Shown only when a tunnel is configured but no ssh client is in PATH:
+        // Windows ships OpenSSH as an optional feature, so this is common there.
+        sshTunnelHelp = new Label("OpenSSH client not found in PATH: the SSH tunnel needs it. "
+                + "Windows: Settings \u2192 Apps \u2192 Optional features \u2192 add \"OpenSSH Client\" "
+                + "(or run: winget install Microsoft.OpenSSH).");
+        sshTunnelHelp.getStyleClass().add("field-warning");
+        sshTunnelHelp.setWrapText(true);
+        sshTunnelHelp.setVisible(false);
+        sshTunnelHelp.setManaged(false);
+        VBox sshTunnelBlock = new VBox(4, sshTunnelRow, sshTunnelHelp);
+
         // Icon selection row
         HBox iconRow = new HBox(10);
         Label iconSelectionLabel = new Label("Icon:");
@@ -783,7 +824,7 @@ public class MirtoLinkLauncher extends Application {
 
         serverSection.getChildren().addAll(groupRow, addressRow, credentialsRow, notesRow);
         runtimeSection.getChildren().addAll(javaHomeRow, heapSizeRow, jvmOptionsRow);
-        accessSection.getChildren().addAll(sshTunnelRow, securityRow, consoleRow, iconRow);
+        accessSection.getChildren().addAll(sshTunnelBlock, securityRow, consoleRow, iconRow);
 
         // Empty state shown when no connection is selected.
         emptyState = new VBox(12);
@@ -851,8 +892,9 @@ public class MirtoLinkLauncher extends Application {
         updateStatusLabel.getStyleClass().add("update-notice-label");
         openReleaseButton = new Button("Download");
         openReleaseButton.setOnAction(e -> {
-            if (lastReleaseUrl != null) {
-                getHostServices().showDocument(lastReleaseUrl);
+            String target = lastDownloadUrl != null ? lastDownloadUrl : lastReleaseUrl;
+            if (target != null) {
+                getHostServices().showDocument(target);
             }
         });
         dismissUpdateButton = new Button("\u00D7");
@@ -905,6 +947,17 @@ public class MirtoLinkLauncher extends Application {
         // (possibly empty) selection — otherwise they stay at their defaults.
         refreshActionStates();
 
+        // Keyboard shortcuts. SHORTCUT maps to Cmd on macOS and Ctrl elsewhere,
+        // so the same bindings feel native on all three platforms.
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.S, KeyCombination.SHORTCUT_DOWN),
+                () -> { if (!isLaunching) saveCurrentConnection(); });
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.N, KeyCombination.SHORTCUT_DOWN),
+                () -> createNewConnection());
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.DELETE, KeyCombination.SHORTCUT_DOWN),
+                () -> deleteCurrentConnection());
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.ENTER, KeyCombination.SHORTCUT_DOWN),
+                () -> { if (!isLaunching) launch(); });
+
         newButton.requestFocus();
 
         // Check write permissions to "data" and "cache" folders after showing the application
@@ -914,15 +967,17 @@ public class MirtoLinkLauncher extends Application {
         updateChecker = new UpdateChecker();
         updateChecker.checkAsync(false, result -> {
             if (result.updateAvailable) {
-                showUpdateBanner(result.latestVersion, result.releaseUrl);
+                showUpdateBanner(result.latestVersion, result.releaseUrl, result.downloadUrl);
             }
         });
     }
 
     /** Shows the "new version available" notice strip in the action bar. */
-    private void showUpdateBanner(String latestVersion, String releaseUrl) {
+    private void showUpdateBanner(String latestVersion, String releaseUrl, String downloadUrl) {
         lastReleaseUrl = releaseUrl;
+        lastDownloadUrl = downloadUrl != null && !downloadUrl.isEmpty() ? downloadUrl : null;
         updateStatusLabel.setText("New version available: v" + latestVersion);
+        openReleaseButton.setText(lastDownloadUrl != null ? "Download" : "Release page");
         setUpdateNoticeVisible(true);
     }
 
@@ -992,13 +1047,35 @@ public class MirtoLinkLauncher extends Application {
 
         // Tunnel is informational only: its presence or absence never blocks launch.
         String tunnelCmd = sshTunnelTextField.getText().trim();
+        boolean sshMissing = !tunnelCmd.isEmpty() && !sshAvailable();
+        setSshHelpVisible(sshMissing);
         if (tunnelCmd.isEmpty()) {
             setCheckState(tunnelCheckState, "none", CheckKind.INFO);
+        } else if (sshMissing) {
+            setCheckState(tunnelCheckState, "ssh not found", CheckKind.FLAGGED);
         } else if (tunnelTestedOk) {
             setCheckState(tunnelCheckState, "tested OK", CheckKind.CLEARED);
         } else {
             setCheckState(tunnelCheckState, "configured — not tested", CheckKind.INFO);
         }
+    }
+
+    /** True when the OpenSSH client is in PATH (probed once per session). */
+    private boolean sshAvailable() {
+        Boolean cached = sshAvailableCache;
+        if (cached == null) {
+            cached = SshSupport.isAvailable();
+            sshAvailableCache = cached;
+        }
+        return cached;
+    }
+
+    private void setSshHelpVisible(boolean visible) {
+        if (sshTunnelHelp == null) {
+            return;
+        }
+        sshTunnelHelp.setVisible(visible);
+        sshTunnelHelp.setManaged(visible);
     }
 
     /** Launch availability: a selected connection with a non-empty address. */
@@ -1035,36 +1112,23 @@ public class MirtoLinkLauncher extends Application {
 
     /* ================= Theme (light/dark) ================= */
 
-    private static final String THEME_PREF_KEY = "ui.theme.dark";
-
     public static boolean isDarkTheme() {
-        return java.util.prefs.Preferences.userNodeForPackage(MirtoLinkLauncher.class)
-                .getBoolean(THEME_PREF_KEY, false);
+        return ThemeManager.isDark();
     }
 
     public static void setDarkTheme(boolean dark) {
-        java.util.prefs.Preferences.userNodeForPackage(MirtoLinkLauncher.class)
-                .putBoolean(THEME_PREF_KEY, dark);
+        ThemeManager.setDark(dark);
     }
 
     /** Applies the Mirto stylesheet + current theme to any scene (dialogs included). */
     public static void applyThemeToScene(Scene scene) {
-        String css = MirtoLinkLauncher.class.getResource("/css/mirto.css").toExternalForm();
-        if (!scene.getStylesheets().contains(css)) {
-            scene.getStylesheets().add(css);
-        }
-        javafx.scene.Node root = scene.getRoot();
-        root.getStyleClass().removeAll("theme-light", "theme-dark");
-        root.getStyleClass().add(isDarkTheme() ? "theme-dark" : "theme-light");
+        ThemeManager.applyToScene(scene);
     }
 
     /** Switches the main window theme live (persisted). */
     private void applyTheme(boolean dark) {
-        setDarkTheme(dark);
-        if (shellRoot != null) {
-            shellRoot.getStyleClass().removeAll("theme-light", "theme-dark");
-            shellRoot.getStyleClass().add(dark ? "theme-dark" : "theme-light");
-        }
+        ThemeManager.setDark(dark);
+        ThemeManager.applyToRoot(shellRoot, dark);
     }
 
     private void initializeDirectories() {
@@ -1087,14 +1151,15 @@ public class MirtoLinkLauncher extends Application {
         // System install locations (/opt/... on Linux, Program Files on Windows)
         // are usually not writable by regular users: keep user data in the home
         // directory instead so settings survive and can always be saved.
-        if (!isWritableBase(appRoot)) {
-            baseDir = new File(System.getProperty("user.home"), ".mirto-launcher");
+        if (!AppDirs.isWritableBase(appRoot)) {
+            baseDir = AppDirs.dataHome();
             LOG.warn("Application folder is not writable ({}); storing data in {}", appDir, baseDir);
-            migrateDataFolder(new File(appRoot, "data"), new File(baseDir, "data"));
-            // Compatibility: pick up settings stored by pre-rename builds (~/.bridgelink-launcher).
-            File legacyBase = new File(System.getProperty("user.home"), ".bridgelink-launcher");
-            if (!legacyBase.getAbsoluteFile().equals(baseDir.getAbsoluteFile())) {
-                migrateDataFolder(new File(legacyBase, "data"), new File(baseDir, "data"));
+            AppDirs.migrateDataFolder(new File(appRoot, "data"), new File(baseDir, "data"));
+            // Compatibility: pick up settings written by older builds in the home folder.
+            for (File legacyBase : AppDirs.legacyDataHomes()) {
+                if (!legacyBase.getAbsoluteFile().equals(baseDir.getAbsoluteFile())) {
+                    AppDirs.migrateDataFolder(new File(legacyBase, "data"), new File(baseDir, "data"));
+                }
             }
         }
 
@@ -1104,51 +1169,6 @@ public class MirtoLinkLauncher extends Application {
 
         // Copy resource icons to data/icons folder
         copyResourceIconsToDataFolder();
-    }
-
-    /** True when a "data" folder can be created and written inside the given directory. */
-    private static boolean isWritableBase(File dir) {
-        try {
-            File data = new File(dir, "data");
-            if (!data.exists() && !data.mkdirs()) {
-                return false;
-            }
-            File probe = File.createTempFile("bridgelink-probe", ".tmp", data);
-            return probe.delete();
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    /** One-time copy of existing settings from a read-only install folder to the user home. */
-    private static void migrateDataFolder(File source, File target) {
-        if (!source.isDirectory() || new File(target, "connections.json").exists()) {
-            return; // nothing to migrate, or already migrated on a previous run
-        }
-        try {
-            copyDirectory(source, target);
-            LOG.info("Migrated existing settings from {} to {}", source, target);
-        } catch (Exception e) {
-            LOG.warn("Could not migrate settings from {}: {}", source, e.getMessage());
-        }
-    }
-
-    private static void copyDirectory(File src, File dst) throws IOException {
-        if (!dst.exists() && !dst.mkdirs()) {
-            throw new IOException("Cannot create directory: " + dst);
-        }
-        File[] children = src.listFiles();
-        if (children == null) {
-            return;
-        }
-        for (File child : children) {
-            File out = new File(dst, child.getName());
-            if (child.isDirectory()) {
-                copyDirectory(child, out);
-            } else {
-                Files.copy(child.toPath(), out.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-        }
     }
 
     private void checkWritePermissions(Stage stage) {
@@ -1232,8 +1252,8 @@ public class MirtoLinkLauncher extends Application {
         }
         root.getChildren().clear();
 
-        Map<String, TreeItem<Connection>> groupItems = new HashMap<>();
-        String filterLower = filter.toLowerCase().trim();
+        Map<String, TreeItem<Connection>> groupItems = new TreeMap<>();
+        String filterLower = filter.toLowerCase(Locale.ROOT).trim();
 
         for (Connection conn : connectionsList) {
             String groupName = StringUtils.isBlank(conn.getGroup()) ? "Ungrouped" : conn.getGroup();
@@ -1256,6 +1276,44 @@ public class MirtoLinkLauncher extends Application {
                     root.getChildren().add(groupItem);
                 }
             }
+        }
+    }
+
+    /** Sorts the connections tree by the given criterion. */
+    private void updateTreeViewWithSort(String sortBy) {
+        TreeItem<Connection> root = connectionsTreeView.getRoot();
+        if (root == null) return;
+        root.getChildren().clear();
+
+        // Group then sort
+        Map<String, List<Connection>> grouped = new TreeMap<>();
+        for (Connection conn : connectionsList) {
+            String groupName = StringUtils.isBlank(conn.getGroup()) ? "Ungrouped" : conn.getGroup();
+            grouped.computeIfAbsent(groupName, k -> new ArrayList<>()).add(conn);
+        }
+
+        for (List<Connection> conns : grouped.values()) {
+            if ("Name".equals(sortBy)) {
+                conns.sort(Comparator.comparing(c -> StringUtils.defaultString(c.getName())));
+            } else if ("Last launched".equals(sortBy)) {
+                conns.sort((a, b) -> Long.compare(b.getLastLaunchedMs(), a.getLastLaunchedMs()));
+            } else if ("Added date".equals(sortBy)) {
+                conns.sort(Comparator.comparing(Connection::getId));
+            } else { // Group or default
+                conns.sort(Comparator.comparing(c -> StringUtils.defaultString(c.getName())));
+            }
+        }
+
+        // Now build the tree in sorted group order
+        for (Map.Entry<String, List<Connection>> entry : grouped.entrySet()) {
+            String groupName = entry.getKey();
+            TreeItem<Connection> groupItem = new TreeItem<>(new Connection(null, "", null, null, null, null, null,
+                    null, false, false, null, false, null, false, null, null, groupName, null, false, false, null, false, null));
+            groupItem.setExpanded(true);
+            for (Connection conn : entry.getValue()) {
+                groupItem.getChildren().add(new TreeItem<>(conn));
+            }
+            root.getChildren().add(groupItem);
         }
     }
 
@@ -1389,6 +1447,9 @@ public class MirtoLinkLauncher extends Application {
                 alert.showAndWait().ifPresent(response -> {
                     if (response == ButtonType.OK) {
                         connectionsList.remove(selected);
+                        if (connectionHealth != null) {
+                            connectionHealth.forget(selected); // stop probing a deleted connection
+                        }
                         updateTreeView();
                         saveConnections();
 
@@ -1463,9 +1524,10 @@ public class MirtoLinkLauncher extends Application {
                     iconFileName = iconFileName.substring("resource:".length());
                 }
 
-                // All icons (resource and user-uploaded) are now in data/icons folder
-                File iconFile = new File(new File(dataFolder, "icons"), iconFileName);
-                if (iconFile.exists()) {
+                // All icons (resource and user-uploaded) are now in data/icons folder.
+                // The name comes from the profile, so resolve it safely.
+                File iconFile = IconNames.resolve(new File(dataFolder, "icons"), iconFileName);
+                if (iconFile != null && iconFile.isFile()) {
                     iconPath = iconFile.getAbsolutePath();
                 }
             }
@@ -1481,7 +1543,8 @@ public class MirtoLinkLauncher extends Application {
                 credential,
                 showConsoleCheckBox.isSelected(),
                 iconPath,
-                connectionName);
+                connectionName,
+                trustSelfSignedCheckBox.isSelected());
 
         launchOrchestrator.start(request, new LaunchOrchestrator.Listener() {
             @Override
@@ -1495,8 +1558,19 @@ public class MirtoLinkLauncher extends Application {
             }
 
             @Override
-            public void launched() {
+            public void launched(Connection launchedConn) {
                 Platform.runLater(() -> {
+                    // Update the last-launched timestamp on the connection in our list
+                    // and persist it so the "sort by last launched" feature works.
+                    if (launchedConn != null && launchedConn.getName() != null && !launchedConn.getName().isEmpty()) {
+                        for (Connection c : connectionsList) {
+                            if (StringUtils.equals(c.getName(), launchedConn.getName())) {
+                                c.setLastLaunchedMs(launchedConn.getLastLaunchedMs());
+                                break;
+                            }
+                        }
+                        saveConnections(); // persist the timestamp
+                    }
                     if (closeWindowCheckBox.isSelected()) {
                         primaryStage.close();
                     } else {
@@ -1636,14 +1710,38 @@ public class MirtoLinkLauncher extends Application {
                         newName = baseName + " (Imported " + counter++ + ")";
                     }
                     conn.setName(newName);
-                    // Import icons
-                    if (conn.getIcon() != null && !conn.getIcon().trim().isEmpty()) {
-                        File sourceIcon = new File(new File(file.getParentFile(), "icons"), conn.getIcon());
-                        if (sourceIcon.exists()) {
-                            File iconFolder = new File(dataFolder, "icons");
+                    // Import icons with conflict resolution: if the icon file already
+                    // exists in the local icons folder, append a counter to avoid
+                    // clobbering an existing icon that a different connection may reference.
+                    String importedIcon = IconNames.safe(conn.getIcon());
+                    if (importedIcon == null) {
+                        // Missing or hostile icon name (e.g. "../../jre/bin/java"): drop it
+                        // instead of reading or writing outside the icons folder.
+                        conn.setIcon("");
+                    } else {
+                        File iconFolder = new File(dataFolder, "icons");
+                        File sourceIcon = IconNames.resolve(new File(file.getParentFile(), "icons"), importedIcon);
+                        if (sourceIcon != null && sourceIcon.isFile()) {
                             iconFolder.mkdirs();
-                            File targetIcon = new File(iconFolder, conn.getIcon());
-                            Files.copy(sourceIcon.toPath(), targetIcon.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                            File targetIcon = IconNames.resolve(iconFolder, importedIcon);
+                            if (targetIcon != null && targetIcon.exists()) {
+                                // Conflict: pick a unique name by appending a counter.
+                                int dot = importedIcon.lastIndexOf('.');
+                                String namePart = dot > 0 ? importedIcon.substring(0, dot) : importedIcon;
+                                String extPart = dot > 0 ? importedIcon.substring(dot) : "";
+                                int iconCounter = 1;
+                                File conflictTarget;
+                                do {
+                                    String candidateName = namePart + "_imported" + iconCounter + extPart;
+                                    conflictTarget = IconNames.resolve(iconFolder, candidateName);
+                                    iconCounter++;
+                                } while (conflictTarget != null && conflictTarget.exists());
+                                targetIcon = conflictTarget;
+                            }
+                            if (targetIcon != null) {
+                                Files.copy(sourceIcon.toPath(), targetIcon.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                                conn.setIcon(targetIcon.getName());
+                            }
                         } else {
                             conn.setIcon("");
                         }
@@ -1783,9 +1881,9 @@ public class MirtoLinkLauncher extends Application {
                 if (iconFileName.equals("BridgeLink.png")) {
                     iconView = new ImageView(BRIDGELINK_ICON);
                 } else {
-                    // Load from data/icons folder for other icons
-                    File iconFile = new File(new File(dataFolder, "icons"), iconFileName);
-                    if (iconFile.exists()) {
+                    // Load from data/icons folder for other icons (name validated).
+                    File iconFile = IconNames.resolve(new File(dataFolder, "icons"), iconFileName);
+                    if (iconFile != null && iconFile.isFile()) {
                         Image customIcon = new Image(iconFile.toURI().toString());
                         iconView = new ImageView(customIcon);
                     } else {
@@ -1887,44 +1985,41 @@ public class MirtoLinkLauncher extends Application {
     }
 
     private List<Connection> loadConnections() {
-        List<Connection> connections = new ArrayList<>();
-        File connectionsFile = new File(dataFolder, "connections.json"); // Use dataFolder directly
-        if (connectionsFile.exists()) {
-            try {
-                ObjectMapper objectMapper = new ObjectMapper();
-                connections = objectMapper.readValue(connectionsFile, new TypeReference<List<Connection>>() {});
-
-                // Handle existing connections that don't have clearCacheJars field (set to false)
-                for (Connection conn : connections) {
-                    // Jackson will set clearCacheJars to false for missing fields, so no additional handling needed
-                }
-
-                // Semantic validation: surface unusable entries (bad address/heap size)
-                // now with a precise message instead of an opaque failure at launch.
-                String problems = ConnectionsValidator.validate(connections);
-                if (problems != null) {
-                    showStartupWarning("Some saved connections have invalid settings and may fail to launch:\n" + problems);
-                }
-            } catch (IOException e) {
-                showStartupWarning("Unable to load connections from file: " + connectionsFile.getAbsolutePath()
-                        + ". The file is corrupt or has an unexpected structure.\nError: " + e.getMessage());
-            }
+        if (connectionStore == null) {
+            return new ArrayList<>();
         }
-        return connections;
+        List<String> passwordWarnings = new ArrayList<>();
+        try {
+            List<Connection> connections = connectionStore.load(passwordWarnings);
+
+            // Semantic validation: surface unusable entries (bad address/heap size)
+            // now with a precise message instead of an opaque failure at launch.
+            String problems = ConnectionsValidator.validate(connections);
+            if (problems != null) {
+                showStartupWarning("Some saved connections have invalid settings and may fail to launch:\n" + problems);
+            }
+            if (!passwordWarnings.isEmpty()) {
+                showStartupWarning("Some saved passwords could not be decrypted and were cleared.\n"
+                        + String.join("\n", passwordWarnings));
+            }
+            return connections;
+        } catch (IOException e) {
+            showStartupWarning("Unable to load connections from " + connectionStore.connectionsFile().getAbsolutePath()
+                    + ". The file is corrupt or has an unexpected structure.\nError: " + e.getMessage());
+            return new ArrayList<>();
+        }
     }
 
     private void saveConnections() {
-        // Ensure the "data" folder exists
-        if (!dataFolder.exists()) {
-            dataFolder.mkdirs(); // Create the "data" folder if it doesn't exist
+        if (connectionStore == null) {
+            return; // startup not finished yet
         }
-
-        File connectionsFile = new File(dataFolder, "connections.json");
         try {
-            ObjectMapper objectMapper = new ObjectMapper();
-            objectMapper.writeValue(connectionsFile, this.connectionsList);
+            // Passwords are encrypted at rest here (AES-GCM): the on-disk file never
+            // contains the clear-text credentials the form holds in memory.
+            connectionStore.save(this.connectionsList);
         } catch (IOException e) {
-            showAlert(e.getMessage());
+            showAlert("Unable to save connections: " + e.getMessage());
         }
     }
 
@@ -2175,7 +2270,11 @@ public class MirtoLinkLauncher extends Application {
     public void showAlert(String err){
         Alert alert = new Alert(Alert.AlertType.ERROR);
         alert.setTitle("Error");
-        alert.setHeaderText(err);
+        // Multi-line, file-path-heavy messages belong in the content area: as a
+        // header they get clipped and push the dialog wider than the screen.
+        alert.setHeaderText("Operation failed");
+        alert.setContentText(err != null ? err : "Unknown error");
+        alert.getDialogPane().setMinWidth(420);
         attachOwner(alert);
         alert.showAndWait();
     }
@@ -2187,7 +2286,15 @@ public class MirtoLinkLauncher extends Application {
      * orphaned modal shown before any stage is visible.
      */
     private void showStartupWarning(String message) {
-        Platform.runLater(() -> showAlert(message));
+        Platform.runLater(() -> {
+            Alert alert = new Alert(Alert.AlertType.WARNING);
+            alert.setTitle("Warning");
+            alert.setHeaderText("Saved configuration needs attention");
+            alert.setContentText(message);
+            alert.getDialogPane().setMinWidth(480);
+            attachOwner(alert);
+            alert.showAndWait();
+        });
     }
 
     /**
@@ -2265,7 +2372,11 @@ public class MirtoLinkLauncher extends Application {
         LOG.debug(message);
     }
     public static void main(String[] args) {
-        SSLBypass.disableSSLVerification();
+        // SSL verification is per-connection via ConnectionHealth and DownloadJNLP.
+        // The old global trust-all bypass was removed: it disabled verification for
+        // ALL HTTPS connections regardless of the Trust self-signed checkbox. Each
+        // HTTPS operation now uses the JVM default (proper verification) or a
+        // per-connection trust-all factory when the user opts in.
         // Keep a reference to the running application so the shutdown hook can
         // terminate any SSH tunnel process spawned by the launcher (Java 8 API only).
         RUNTIME_APP_HOLDER = new MirtoLinkLauncher[1];

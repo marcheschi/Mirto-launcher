@@ -27,9 +27,18 @@ public class SshTunnel {
     private static final Pattern HOST_PATTERN =
             Pattern.compile("^[A-Za-z0-9_.@%+-]+$");
     // values accepted by -N/-f/-p/-i options
-    private static final Pattern PORT_OR_FILE_PATTERN =
-            Pattern.compile("^\\d{1,5}$|^[^\\s]+$");
-
+    /** Result of parsing a tunnel command: either a valid tunnel or an error message. */
+    public static final class ParseResult {
+        public final SshTunnel tunnel;
+        public final String error;
+        public ParseResult(SshTunnel tunnel, String error) {
+            this.tunnel = tunnel;
+            this.error = error;
+        }
+        public boolean isValid() { return error == null; }
+        public static ParseResult ok(SshTunnel t) { return new ParseResult(t, null); }
+        public static ParseResult error(String msg) { return new ParseResult(null, msg); }
+    }
     public String localHost = "";     // optional bind address, usually empty
     public int localPort = 0;         // local port to listen on
     public String remoteHost = "";    // target host reached through the tunnel
@@ -41,75 +50,92 @@ public class SshTunnel {
     public boolean forkAfterAuth = false; // -f
 
     /**
-     * @return null when the command parses successfully, otherwise a
-     * human-readable error message describing what is wrong.
+     * Validates and parses a tunnel command in one step.
+     *
+     * @return a {@link ParseResult} holding either the parsed tunnel or a
+     *         human-readable description of the first problem found.
      */
-    public static String validate(String command) {
+    public static ParseResult parseChecked(String command) {
         if (StringUtils.isBlank(command)) {
-            return "The SSH tunnel command is empty.";
+            return ParseResult.error("Enter an ssh command like: ssh -L 8443:host:8443 user@jump");
         }
         List<String> tokens = tokenize(command.trim());
         if (tokens.isEmpty() || !tokens.get(0).equalsIgnoreCase("ssh")) {
-            return "The command must start with \"ssh\".";
+            return ParseResult.error("The command must start with \"ssh\".");
         }
-
-        SshTunnel tunnel = new SshTunnel();
-        boolean forwardFound = false;
+        boolean hasForward = false;
+        boolean hasJumpHost = false;
         for (int i = 1; i < tokens.size(); i++) {
             String t = tokens.get(i);
             if (t.equals("-L")) {
-                if (forwardFound) {
-                    return "Only one -L forwarding is supported per connection.";
+                if (hasForward) {
+                    return ParseResult.error("Only one -L forwarding spec is supported.");
                 }
                 if (i + 1 >= tokens.size()) {
-                    return "-L requires the forwarding spec: localport:host:hostport";
+                    return ParseResult.error("-L requires a [bind:]port:host:hostport spec.");
                 }
                 String spec = tokens.get(++i);
                 Matcher m = FORWARD_PATTERN.matcher(spec);
                 if (!m.matches()) {
-                    return "Invalid -L spec \"" + spec + "\". Expected format: localport:host:hostport (e.g. 8443:mirth.prova.it:8443)";
+                    return ParseResult.error("-L spec must look like [bind:]port:host:hostport (got \"" + spec + "\").");
                 }
-                applyForwardSpec(tunnel, spec, m);
-                if (tunnel.localPort == 0 || tunnel.localPort > 65535
-                        || tunnel.remotePort == 0 || tunnel.remotePort > 65535) {
-                    return "Ports in the -L spec must be between 1 and 65535.";
+                SshTunnel probe = new SshTunnel();
+                try {
+                    applyForwardSpec(probe, spec, m);
+                } catch (RuntimeException e) {
+                    return ParseResult.error("Invalid -L spec \"" + spec + "\".");
                 }
-                forwardFound = true;
+                if (!isValidPort(probe.localPort) || !isValidPort(probe.remotePort)) {
+                    return ParseResult.error("Ports in -L \"" + spec + "\" must be between 1 and 65535.");
+                }
+                hasForward = true;
             } else if (t.equals("-p")) {
-                if (i + 1 >= tokens.size() || !PORT_OR_FILE_PATTERN.matcher(tokens.get(i + 1)).matches()
-                        || !tokens.get(i + 1).matches("\\d{1,5}")) {
-                    return "-p requires a numeric port.";
+                if (i + 1 >= tokens.size() || !tokens.get(i + 1).matches("\\d{1,5}")) {
+                    return ParseResult.error("-p requires a numeric port.");
                 }
-                tunnel.sshPort = Integer.parseInt(tokens.get(++i));
-                if (tunnel.sshPort < 1 || tunnel.sshPort > 65535) {
-                    return "-p port must be between 1 and 65535.";
+                int port;
+                try {
+                    port = Integer.parseInt(tokens.get(++i));
+                } catch (NumberFormatException e) {
+                    return ParseResult.error("-p requires a numeric port.");
+                }
+                if (!isValidPort(port)) {
+                    return ParseResult.error("-p port must be between 1 and 65535.");
                 }
             } else if (t.equals("-i")) {
                 if (i + 1 >= tokens.size() || StringUtils.isBlank(tokens.get(i + 1))) {
-                    return "-i requires an identity file path.";
+                    return ParseResult.error("-i requires an identity file path.");
                 }
-                tunnel.identityFile = tokens.get(++i);
-            } else if (t.equals("-N")) {
-                tunnel.doNotExecute = true;
-            } else if (t.equals("-f")) {
-                tunnel.forkAfterAuth = true;
+                i++;
+            } else if (t.equals("-N") || t.equals("-f")) {
+                // flags without values: always allowed
             } else if (t.startsWith("-")) {
-                return "Unsupported ssh option \"" + t + "\". Supported: -L, -p, -i, -N, -f";
+                return ParseResult.error("Unsupported ssh option \"" + t + "\". Allowed: -L -p -i -N -f.");
+            } else if (!HOST_PATTERN.matcher(t).matches()) {
+                return ParseResult.error("Invalid host \"" + t + "\".");
+            } else if (hasJumpHost) {
+                return ParseResult.error("Unexpected extra argument \"" + t + "\".");
             } else {
-                if (StringUtils.isNotBlank(tunnel.jumpHost)) {
-                    return "Unexpected extra argument \"" + t + "\" after the jump host.";
-                }
-                if (!HOST_PATTERN.matcher(t).matches()) {
-                    return "Invalid jump host \"" + t + "\". Expected user@host or host.";
-                }
-                tunnel.jumpHost = t;
+                hasJumpHost = true;
             }
         }
-
-        if (!forwardFound) {
-            return "Missing -L forwarding (e.g. -L 8443:mirth.prova.it:8443).";
+        if (!hasForward) {
+            return ParseResult.error("The command needs an -L local-port-forwarding spec.");
         }
-        return null; // valid
+        return ParseResult.ok(parse(command));
+    }
+
+    /** @return true when the port is in the valid TCP range. */
+    private static boolean isValidPort(int port) {
+        return port >= 1 && port <= 65535;
+    }
+
+    /**
+     * @return null when the command parses successfully, otherwise a
+     * human-readable error message describing what is wrong.
+     */
+    public static String validate(String command) {
+        return parseChecked(command).error;
     }
 
     /**

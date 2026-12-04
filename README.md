@@ -3,23 +3,40 @@ An open source Admin Launcher for BridgeLink (and OSS Mirth Connect)
 
 ## Download
 
-Latest release: **[v1.9.5](https://github.com/marcheschi/Mirto-launcher/releases/tag/v1.9.5)**
+Latest release: **[v1.9.6](https://github.com/marcheschi/Mirto-launcher/releases/tag/v1.9.6)**
 
 | Platform | File | Notes |
 |---|---|---|
-| Windows x64 | [MirtoLauncher-1.9.5-windows-x64-setup.exe](https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.5/MirtoLauncher-1.9.5-windows-x64-setup.exe) | Installer with **embedded Java 17 + JavaFX** — no Java installation required |
-| Linux (Debian/Ubuntu) | [mirto-launcher_1.9.5_amd64.deb](https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.5/mirto-launcher_1.9.5_amd64.deb) | .deb package with **embedded Java 17 + JavaFX** — no Java installation required |
-| Linux (any distro) | [Mirto-Launcher-1.9.5-x86_64.AppImage](https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.5/Mirto-Launcher-1.9.5-x86_64.AppImage) | Portable AppImage with **embedded Java 17 + JavaFX** — `chmod +x` and run |
-| macOS (Intel) | [Mirto-Launcher-1.9.5-macos_x86_64.dmg](https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.5/Mirto-Launcher-1.9.5-macos_x86_64.dmg) | Drag-to-install `.app` with **embedded Java 17 + JavaFX** — no Java installation required |
-| macOS (Apple Silicon) | [Mirto-Launcher-1.9.5-macos_arm64.dmg](https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.5/Mirto-Launcher-1.9.5-macos_arm64.dmg) | Drag-to-install `.app` with **embedded Java 17 + JavaFX** — no Java installation required |
-| Cross-platform | [mirto-launcher-1.9.5.jar](https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.5/mirto-launcher-1.9.5.jar) | Executable jar, run with any JDK 17+: `java -jar mirto-launcher-1.9.5.jar` |
-| Linux | [bridgelink-starter.sh](https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.5/bridgelink-starter.sh) | One-shot starter: runs the jar and auto-provisions the JavaFX JRE |
-| Linux | [setup-jre.sh](https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.5/setup-jre.sh) | Provisions a Zulu FX 17 runtime into `./jre` (idempotent) |
+| Windows x64 | [MirtoLauncher-1.9.6-windows-x64-setup.exe](https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.6/MirtoLauncher-1.9.6-windows-x64-setup.exe) | Installer with **embedded Java 17 + JavaFX** — no Java installation required |
+| Linux (Debian/Ubuntu) | [mirto-launcher_1.9.6_amd64.deb](https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.6/mirto-launcher_1.9.6_amd64.deb) | .deb package with **embedded Java 17 + JavaFX** — no Java installation required |
+| Linux (any distro) | [Mirto-Launcher-1.9.6-x86_64.AppImage](https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.6/Mirto-Launcher-1.9.6-x86_64.AppImage) | Portable AppImage with **embedded Java 17 + JavaFX** — `chmod +x` and run |
+| macOS (Intel) | [Mirto-Launcher-1.9.6-macos_x86_64.dmg](https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.6/Mirto-Launcher-1.9.6-macos_x86_64.dmg) | Drag-to-install `.app` with **embedded Java 17 + JavaFX** — no Java installation required |
+| macOS (Apple Silicon) | [Mirto-Launcher-1.9.6-macos_arm64.dmg](https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.6/Mirto-Launcher-1.9.6-macos_arm64.dmg) | Drag-to-install `.app` with **embedded Java 17 + JavaFX** — no Java installation required |
+| Cross-platform | [mirto-launcher-1.9.6.jar](https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.6/mirto-launcher-1.9.6.jar) | Executable jar, run with any JDK 17+: `java -jar mirto-launcher-1.9.6.jar` |
+| Linux | [bridgelink-starter.sh](https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.6/bridgelink-starter.sh) | One-shot starter: runs the jar and auto-provisions the JavaFX JRE |
+| Linux | [setup-jre.sh](https://github.com/marcheschi/Mirto-launcher/releases/download/v1.9.6/setup-jre.sh) | Provisions a Zulu FX 17 runtime into `./jre` (idempotent) |
 
 Upgrading from v1.7.x? Nothing to do: the data folder (`~/.bridgelink-launcher` → `~/.mirto-launcher`),
 the encryption key (`.bridgekey` → `.mirtokey`) and the OS keyring entry are migrated automatically on first launch.
+When the install folder is read-only, data is stored per-user (`%APPDATA%\MirtoLauncher` on Windows,
+`~/Library/Application Support/MirtoLauncher` on macOS, `$XDG_DATA_HOME/mirto-launcher` on Linux) and the old
+dot-folders are copied there once.
 
 All downloads: [Releases page](https://github.com/marcheschi/Mirto-launcher/releases)
+
+## What's new in v1.9.6
+
+Security and reliability release; how connections are configured is unchanged.
+
+- **Per-connection TLS** — "Trust self-signed certificate" now applies only to the connection that enables it (15 s connect / 30 s read timeouts). The old process-wide trust-all bypass was removed.
+- **Hardened downloads** — JNLP parsing disables external entities (XXE), Cancel really stops a launch, and the progress bar follows the JARs actually downloaded.
+- **Encrypted passwords at rest** — AES-GCM with the data key stored in the OS keyring (Windows Credential Manager, macOS Keychain, Linux keyring).
+- **Resilient profile loading** — one malformed saved connection no longer hides the others; the launcher reports what it skipped.
+- **Native data folders** — when the install folder is read-only, data lives in `%APPDATA%\MirtoLauncher` (Windows), `~/Library/Application Support/MirtoLauncher` (macOS) or `$XDG_DATA_HOME/mirto-launcher` (Linux); older `.mirto-launcher`/`.bridgelink-launcher` folders are migrated once.
+- **SSH pre-check** — configuring a tunnel without an OpenSSH client in PATH now shows a warning with install instructions instead of failing at launch.
+- **Update downloads the right file** — the update banner picks the release asset for the current OS and architecture (dmg arm64/x64, setup.exe, deb/AppImage, jar).
+
+Full notes: [RELEASE_NOTES_1.9.6.md](RELEASE_NOTES_1.9.6.md).
 
 ## What's new in v1.9.5
 
@@ -63,7 +80,8 @@ Notes:
 
 - The launcher prefers `javaw.exe` on Windows, so no extra console window appears.
 - The installer is per-user; saved connections live in `data\` inside the install folder and
-  are kept when upgrading (only `cache\` is removed on uninstall).
+  are kept when upgrading (only `cache\` is removed on uninstall). If the install folder is
+  read-only, they live in `%APPDATA%\MirtoLauncher`.
 - Connections that use a **custom** Java home are unaffected; connections using "Bundled Java"
   will use the embedded runtime installed alongside the app.
 
