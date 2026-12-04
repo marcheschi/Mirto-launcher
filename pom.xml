@@ -6,7 +6,7 @@
 
     <groupId>com.mirto</groupId>
     <artifactId>mirto-launcher</artifactId>
-    <version>1.9.6</version>
+    <version>1.9.7</version>
 
     <properties>
         <!-- JavaFX 17 requires JDK 11+ at runtime anyway; compile for 17 so the
@@ -114,6 +114,9 @@
                                  exactly what the gate measures. -->
                             <excludes>
                                 <exclude>com/mirto/launcher/MirtoLinkLauncher*</exclude>
+                                <exclude>com/mirto/launcher/ConnectionForm*</exclude>
+                                <exclude>com/mirto/launcher/RailView*</exclude>
+                                <exclude>com/mirto/launcher/ConnectionActions*</exclude>
                                 <exclude>com/mirto/launcher/IconSelectionDialog*</exclude>
                                 <exclude>com/mirto/launcher/ExportOptionsDialog*</exclude>
                                 <exclude>com/mirto/launcher/Main*</exclude>
@@ -134,6 +137,9 @@
                             -->
                             <excludes>
                                 <exclude>com/mirto/launcher/MirtoLinkLauncher*</exclude>
+                                <exclude>com/mirto/launcher/ConnectionForm*</exclude>
+                                <exclude>com/mirto/launcher/RailView*</exclude>
+                                <exclude>com/mirto/launcher/ConnectionActions*</exclude>
                                 <exclude>com/mirto/launcher/IconSelectionDialog*</exclude>
                                 <exclude>com/mirto/launcher/ExportOptionsDialog*</exclude>
                                 <exclude>com/mirto/launcher/Main*</exclude>
