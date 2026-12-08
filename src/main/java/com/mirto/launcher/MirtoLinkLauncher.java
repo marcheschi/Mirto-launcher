@@ -13,6 +13,7 @@ import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
@@ -215,6 +216,11 @@ public class MirtoLinkLauncher extends Application {
                 if (connectionHealth != null) {
                     connectionHealth.checkAllNow();
                 }
+            }
+
+            @Override
+            public void onCollectLogs() {
+                collectDiagnostics();
             }
 
             @Override
@@ -857,6 +863,66 @@ public class MirtoLinkLauncher extends Application {
         }, "SSH Tunnel Test");
         t.setDaemon(true);
         t.start();
+    }
+
+    /**
+     * Zips the launcher log, the client logs, the JVM crash files and the JVM options
+     * into one file, so the user can send us a single attachment after a crash.
+     */
+    private void collectDiagnostics() {
+        List<File> folders = new ArrayList<>();
+        File logFolder = ProcessLauncher.logsDirectory(AppDirs.dataHome());
+        folders.add(dataFolder);
+        folders.add(logFolder);
+        File appLogFolder = new File(dataFolder, ProcessLauncher.LOGS_FOLDER);
+        if (!appLogFolder.getAbsoluteFile().equals(logFolder.getAbsoluteFile())) {
+            folders.add(appLogFolder);
+        }
+        folders.add(new File(System.getProperty("user.dir", ".")));
+        if (appDir != null) {
+            folders.add(new File(appDir));
+        }
+
+        List<Connection> snapshot = new ArrayList<>(connectionsList);
+        String details = DiagnosticsBundle.describeEnvironment(VERSION, snapshot, folders);
+        File target = dataFolder;
+
+        Thread worker = new Thread(() -> {
+            try {
+                DiagnosticsBundle.Result result = DiagnosticsBundle.collect(target, folders, details);
+                Platform.runLater(() -> showBundleDialog(result));
+            } catch (Exception e) {
+                LOG.error("Cannot build the diagnostics bundle", e);
+                Platform.runLater(() -> showAlert("Cannot build the diagnostics bundle: " + e.getMessage()));
+            }
+        }, "diagnostics-bundle");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    /** Tells where the bundle is and offers to open its folder. */
+    private void showBundleDialog(DiagnosticsBundle.Result result) {
+        StringBuilder text = new StringBuilder();
+        text.append("Send this file to the support address:\n")
+                .append(result.zip().getAbsolutePath()).append("\n\n")
+                .append("Files in the bundle: ").append(result.included().size());
+        if (!result.skipped().isEmpty()) {
+            text.append("\n\nToo big to include (send separately):\n")
+                    .append(String.join("\n", result.skipped()));
+        }
+
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle("Collect logs");
+        alert.setHeaderText("Diagnostics bundle ready");
+        alert.setContentText(text.toString());
+        alert.getDialogPane().setMinWidth(560.0);
+        ButtonType openFolder = new ButtonType("Open folder", ButtonBar.ButtonData.OK_DONE);
+        alert.getButtonTypes().setAll(openFolder, ButtonType.CLOSE);
+        attachOwner(alert);
+        Optional<ButtonType> choice = alert.showAndWait();
+        if (choice.isPresent() && choice.get() == openFolder && result.zip().getParentFile() != null) {
+            getHostServices().showDocument(result.zip().getParentFile().toURI().toString());
+        }
     }
 
     private void setUIEnabled(boolean enabled) {

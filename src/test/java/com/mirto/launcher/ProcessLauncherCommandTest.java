@@ -1,8 +1,10 @@
 package com.mirto.launcher;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -167,6 +169,53 @@ class ProcessLauncherCommandTest {
         assertSame(command, ProcessLauncher.maskCredentials(command, null));
         assertSame(command, ProcessLauncher.maskCredentials(command, new Credential("", "")));
         assertSame(command, ProcessLauncher.maskCredentials(command, new Credential("  ", " ")));
+    }
+
+    @Test
+    void crashLogAndHeapDumpGoToTheClientLogFolder(@TempDir Path tempDir) {
+        File logsDir = tempDir.resolve("logs").toFile();
+        List<String> command = ProcessLauncher.buildCommand(java17(), new Credential("", ""), codeBase(),
+                null, null, ProcessLauncher.Platform.LINUX, logsDir);
+
+        String errorFile = new File(logsDir, ProcessLauncher.ERROR_FILE_NAME).getAbsolutePath();
+        String heapDump = new File(logsDir, ProcessLauncher.HEAP_DUMP_FILE_NAME).getAbsolutePath();
+
+        assertTrue(command.contains("-XX:ErrorFile=" + errorFile), command.toString());
+        assertTrue(command.contains("-XX:+HeapDumpOnOutOfMemoryError"));
+        assertTrue(command.contains("-XX:HeapDumpPath=" + heapDump), command.toString());
+
+        // after the user JVM options, so the crash log cannot be pointed elsewhere
+        assertTrue(command.indexOf("-XX:ErrorFile=" + errorFile) > command.indexOf("-Dfoo=bar"));
+        // and before the classpath, where the JVM expects the VM options
+        assertTrue(command.indexOf("-XX:ErrorFile=" + errorFile) < command.indexOf("-cp"));
+    }
+
+    @Test
+    void defaultBuildWritesTheCrashLogUnderTheDataFolder() {
+        List<String> command = ProcessLauncher.buildCommand(java17(), new Credential("", ""), codeBase(),
+                null, null, ProcessLauncher.Platform.LINUX);
+
+        String errorFile = new File(new File(AppDirs.dataHome(), "logs"),
+                ProcessLauncher.ERROR_FILE_NAME).getAbsolutePath();
+        assertTrue(command.contains("-XX:ErrorFile=" + errorFile), command.toString());
+    }
+
+    @Test
+    void theLogsFolderIsCreatedInsideTheDataFolder(@TempDir Path tempDir) {
+        File logs = ProcessLauncher.logsDirectory(tempDir.toFile());
+
+        assertEquals("logs", logs.getName());
+        assertTrue(logs.isDirectory(), "the folder is created when it does not exist");
+    }
+
+    @Test
+    void withoutALogFolderTheCrashFlagsAreOmitted() {
+        List<String> command = ProcessLauncher.buildCommand(java17(), new Credential("", ""), codeBase(),
+                null, null, ProcessLauncher.Platform.LINUX, null);
+
+        assertFalse(command.stream().anyMatch(p -> p.startsWith("-XX:")),
+                "no crash flags without a folder to write them to");
+        assertTrue(command.contains("-Xmx512m"));
     }
 
     @Test

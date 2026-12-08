@@ -53,6 +53,8 @@ public class RailView {
         void onImport();
         void onExport();
         void onRefreshStatus();
+        /** Packs the launcher log, the client logs and the JVM crash files into one zip. */
+        void onCollectLogs();
         void onThemeToggled(boolean dark);
         void onLaunchSelected();
         /** Inline rename committed in the tree; validation/persistence is the controller's job. */
@@ -74,6 +76,7 @@ public class RailView {
     private final Button importButton;
     private final Button exportButton;
     private final Button healthRefreshButton;
+    private final Button collectLogsButton;
 
     public RailView(Image launcherIcon, String version, ObservableList<Connection> connections,
                     ConnectionHealth connectionHealth, File dataFolder, BooleanSupplier launching,
@@ -310,8 +313,12 @@ public class RailView {
         healthRefreshButton = new Button("Refresh status");
         healthRefreshButton.setTooltip(new Tooltip("Check now whether every configured server is reachable"));
         healthRefreshButton.setOnAction(e -> listener.onRefreshStatus());
+        collectLogsButton = new Button("Collect logs");
+        collectLogsButton.setTooltip(new Tooltip(
+                "Save the launcher log, the client logs, the JVM crash files and the JVM options in one zip file"));
+        collectLogsButton.setOnAction(e -> listener.onCollectLogs());
 
-        // 2x2 grid so all four actions fit the narrow rail without truncation.
+        // 2x2 grid plus a full-width row, so all actions fit the narrow rail without truncation.
         GridPane railFooter = new GridPane();
         railFooter.getStyleClass().add("rail-footer");
         railFooter.setHgap(8);
@@ -325,6 +332,7 @@ public class RailView {
         railFooter.add(importButton, 1, 0);
         railFooter.add(exportButton, 0, 1);
         railFooter.add(healthRefreshButton, 1, 1);
+        railFooter.add(collectLogsButton, 0, 2, 2, 1);
 
         VBox.setVgrow(treeView, Priority.ALWAYS);
         root.getChildren().add(treeView);
